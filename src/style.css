@@ -475,3 +475,9 @@ ul.problems .note .tag { background: var(--note); color: #14161a; }
   ul.problems .tag { border: 1px solid #999; background: #fff !important; color: #111 !important; }
   .sheet-panel { break-inside: avoid; }
 }
+
+/* The other Traveller applications, each with a line on what it is. */
+.others { width: min(600px, 100%); }
+.others ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 26px; text-align: left; }
+@media (max-width: 560px) { .others ul { grid-template-columns: 1fr; } }
+.others li span { display: block; margin-top: 2px; font-size: 12px; line-height: 1.45; color: var(--faint); }

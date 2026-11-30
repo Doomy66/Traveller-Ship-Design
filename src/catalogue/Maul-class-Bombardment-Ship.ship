@@ -84,7 +84,8 @@
       "flat": "medicalBay"
     },
     {
-      "flat": "armoury"
+      "flat": "armoury",
+      "quantity": 2
     },
     {
       "flat": "workshop"

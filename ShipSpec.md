@@ -65,6 +65,7 @@ Clauses are numbered so they can be cited from code and tests. Page numbers are 
 | `systems[]` | Optional systems | 4.11 |
 | `staterooms`, `doubleOccupancy`, `lowBerths`, `emergencyLowBerths`, `commonAreaTons` | Accommodation | 4.12 |
 | `passengers` | High, middle and low passengers the ship is meant to carry, for the steward and medic rules | 4.10 |
+| `marines` | Marines or ship's troops carried, who are not crew | 4.10.5 |
 | `software[]` | Packages and their levels | 4.7 |
 
 3.4 A design also carries **notes**: what the ship is for, in the designer's own words. No rule reads them, but the book gives every ship a paragraph of it and a sheet without one is only a list of parts. They save with the design and print with the sheet.
@@ -344,6 +345,10 @@ Rounding up gives the Corvette three where the book gives two. Rounding down giv
 4.10.4.1 The Companion says automation bears on engineering and operations rather than flight crew, that every craft flown at once wants its own pilot, and that a ship needing one astrogator still needs one. So it reaches the same shareable jobs as the large-ship cut of 4.10.3: engineers, maintenance, gunners, administrators and sensor operators. It is applied after that cut, to those roles as one body: their total is multiplied and rounded up once, because a fraction of a job still wants a person. The result is shared out in proportion: each role gets the whole part of its own share, any role the ship needed keeps at least one, and whoever is left over goes to the roles with the largest fractions, the earlier role in the table first on a tie. Three engineers and two gunners at advanced automation are 2.25 and 1.5, 3.75 in all, so four: two engineers and two gunners. Scaled role by role, each rounded up, they would stay three and two until high automation, and automation would mean nothing to any ship that size. Officers and medics are worked out from the result. A small craft's single pilot is untouched.
 
 4.10.4.2 The cost is a line of its own under **Automation**, with no tonnage, and is part of the total the standard design discount and the architect's fee are taken from. Where the level carries a DM, the sheet says so as a note.
+
+4.10.5 **Marines and ship's troops** are carried, not crew. The book's barracks (page 51) are for exactly them: soldiers with no function aboard the ship. A design says how many it carries, and the sheet lists them under the crew, beside the passengers, with no wage, since the Crew Requirements table gives them none. The Kinunir on page 214 counts its 35 marines as basic passengers, needing neither officer nor steward, and so does the engine: they add nothing to the officers or stewards, but a commercial ship's medics, one per 120 crew and passengers, count them. Every marine needs a berth of their own, a stateroom place or a ton of barracks, and the check of 6.2 counts them among those awake.
+
+4.10.5.1 **An armoury** (page 59) wants a ton for every 25 crew or five marines. A ship need not have one, but one it has is checked against that, and a warning given when it is short: `crew / 25 + marines / 5`, rounded up. A ship carrying marines with no armoury at all is noted, with the size that would serve.
 
 ### 4.11 Install optional systems (pages 44-64)
 

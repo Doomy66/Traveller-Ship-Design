@@ -1,15 +1,16 @@
 {
   "name": "Gremlin Strike Boat",
   "tl": 12,
-  "notes": "The Swan's hull rebuilt for taking other people's cargo. It runs down merchants at Thrust 5, cripples them with an ion cannon so the prize stays intact, and puts a boarding party across through a breaching tube while the grappling arm holds the target close. A particle barbette and six triple turrets deal with anyone who objects. The hold takes over 180 tons of plunder, the brig and low berths take the crew, and with scoops and a fuel processor it never has to show its face at a starport.",
-  "military": false,
+  "notes": "Desinged for interdiction and anti piracy. It runs down merchants at Thrust 5, cripples them with an ion cannon so the prize stays intact, and puts a boarding party across through a breaching tube while the grappling arm holds the target close. A particle barbette and six triple turrets deal with anyone who objects. The hold takes over 100 tons of plunder, the brig and low berths take the crew, and with scoops and a fuel processor it never has to show its face at a starport.",
+  "military": true,
   "hull": {
     "tons": 800,
-    "configuration": "streamlined"
+    "configuration": "streamlined",
+    "specialised": []
   },
   "armour": {
     "type": "crystaliron",
-    "protection": 4
+    "protection": 10
   },
   "manoeuvre": 5,
   "jump": 3,
@@ -129,5 +130,122 @@
     }
   ],
   "version": 1,
-  "doubleOccupancy": true
+  "doubleOccupancy": true,
+  "floorPlan": {
+    "version": 2,
+    "decks": [
+      {
+        "name": "Deck 1",
+        "cells": {}
+      }
+    ],
+    "fixtures": [],
+    "tiles": [],
+    "remembered": {
+      "manoeuvre": {
+        "label": "Thrust 5",
+        "tons": 40
+      },
+      "jump": {
+        "label": "Jump 3",
+        "tons": 65
+      },
+      "powerPlant": {
+        "label": "Fusion (TL12), Power 660",
+        "tons": 44
+      },
+      "fuel": {
+        "label": "J-3, 8 weeks of operation",
+        "tons": 250
+      },
+      "bridge": {
+        "label": "Bridge",
+        "tons": 20
+      },
+      "computer": {
+        "label": "Computer/20bis",
+        "tons": 0
+      },
+      "sensors": {
+        "label": "Military Grade",
+        "tons": 2
+      },
+      "weapon:0": {
+        "label": "Particle Barbette",
+        "tons": 5
+      },
+      "weapon:1": {
+        "label": "Ion Cannon",
+        "tons": 5
+      },
+      "weapon:2": {
+        "label": "Triple Turret (Pulse Laser x3) x2",
+        "tons": 2
+      },
+      "weapon:3": {
+        "label": "Triple Turret (Missile Rack x2, Sandcaster) x2",
+        "tons": 2
+      },
+      "weapon:4": {
+        "label": "Triple Turret (Beam Laser x3) x2",
+        "tons": 2
+      },
+      "system:0": {
+        "label": "Fuel Processor (240 tons/day)",
+        "tons": 12
+      },
+      "system:1": {
+        "label": "Fuel Scoops",
+        "tons": 0
+      },
+      "system:2": {
+        "label": "Cargo Crane",
+        "tons": 3
+      },
+      "system:3": {
+        "label": "Breaching Tube",
+        "tons": 3
+      },
+      "system:4": {
+        "label": "Grappling Arm",
+        "tons": 2
+      },
+      "system:5": {
+        "label": "Armoury",
+        "tons": 1
+      },
+      "system:6": {
+        "label": "Brig",
+        "tons": 4
+      },
+      "system:7": {
+        "label": "Medical Bay",
+        "tons": 4
+      },
+      "system:8": {
+        "label": "Briefing Room",
+        "tons": 4
+      },
+      "system:9": {
+        "label": "Barracks",
+        "tons": 24
+      },
+      "staterooms": {
+        "label": "Standard x14 (double occupancy)",
+        "tons": 56
+      },
+      "lowBerths": {
+        "label": "Low Berth x12",
+        "tons": 6
+      },
+      "commonAreas": {
+        "label": "Common Areas",
+        "tons": 14
+      },
+      "cargo": {
+        "label": "Cargo",
+        "tons": 110
+      }
+    }
+  }
 }

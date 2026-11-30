@@ -10,6 +10,8 @@ import {
   AEROFIN_HULL_FRACTION,
   ARCHITECT_FEE,
   ARMOUR_TYPES,
+  ARMOURY_PER_CREW,
+  ARMOURY_PER_MARINES,
   BARBETTES,
   BARBETTE_FIRMPOINTS,
   BARBETTE_FIRMPOINT_EXTRA_TONS,
@@ -211,6 +213,8 @@ export interface Sheet {
   readonly crewTotal: number;
   /** What the ship is meant to carry, which the crew rules read. ShipSpec 4.10.2. */
   readonly passengers: { readonly high: number; readonly middle: number; readonly low: number };
+  /** Marines or ship's troops, carried and not crew. ShipSpec 4.10.5. */
+  readonly marines: number;
   /** Cr per month at skill 1. */
   readonly wageBill: number;
   readonly airlocks: number;
@@ -1224,6 +1228,7 @@ export function sheet(design: Design): Sheet {
   // Step 10: crew. ShipSpec 4.10.
   const crew: CrewEntry[] = [];
   const passengers = design.passengers ?? { high: 0, middle: 0, low: 0 };
+  const marines = design.marines ?? 0;
   const isSmallCraft = hullTons <= 100 && jump === undefined;
   const column = design.military === true ? "military" : "commercial";
   if (isSmallCraft) {
@@ -1261,7 +1266,9 @@ export function sheet(design: Design): Sheet {
       base += count;
       if (count > 0) crew.push({ role, label: CREW_ROLES[role].label, count, salary: CREW_ROLES[role].salary });
     });
-    const derived = { crew: base, passengers: passengers.high + passengers.middle + passengers.low };
+    // Marines travel as basic passengers would, so a commercial ship's medics
+    // count them. They need no officer. ShipSpec 4.10.5.
+    const derived = { crew: base, passengers: passengers.high + passengers.middle + passengers.low + marines };
     const medics = DERIVED_CREW.medic[column](derived);
     if (medics > 0) crew.push({ role: "medic", label: CREW_ROLES.medic.label, count: medics, salary: CREW_ROLES.medic.salary });
     const officers = DERIVED_CREW.officer[column](derived);
@@ -1283,9 +1290,21 @@ export function sheet(design: Design): Sheet {
   // jump drive, not the crew table's, which takes in a 100-ton hull too: a
   // 100-ton yacht is somewhere people live. ShipSpec 6.2.2.
   const livedAboard = hullTons >= 100 || jump !== undefined;
-  const awake = crewTotal + passengers.high + passengers.middle;
+  const awake = crewTotal + passengers.high + passengers.middle + marines;
   if (livedAboard && berths < awake) {
     warn(`${berths} ${berths === 1 ? "berth" : "berths"} for ${awake} people awake aboard.`, "6.2");
+  }
+  // An armoury holds the arms of 25 crew or five marines to the ton. A ship
+  // need not have one, but one it has should be big enough. ShipSpec 4.10.5.
+  const armouryTons = (design.systems ?? []).reduce(
+    (sum, choice) => sum + ("flat" in choice && choice.flat === "armoury" ? FLAT_SYSTEMS.armoury.tons * (choice.quantity ?? 1) : 0),
+    0,
+  );
+  const armouryNeeded = Math.ceil(crewTotal / ARMOURY_PER_CREW + marines / ARMOURY_PER_MARINES - 1e-9);
+  if (armouryTons > 0 && armouryTons < armouryNeeded) {
+    warn(`${armouryTons} ${armouryTons === 1 ? "ton" : "tons"} of armoury for ${crewTotal} crew and ${marines} marines, which want ${armouryNeeded}.`, "4.10.5");
+  } else if (armouryTons === 0 && marines > 0) {
+    note(`${marines} ${marines === 1 ? "marine" : "marines"} and no armoury: ${armouryNeeded} ${armouryNeeded === 1 ? "ton" : "tons"} would hold the crew's and marines' arms.`, "4.10.5");
   }
   // A low passenger travels frozen, so the berths have to be there for them.
   const lowCapacity = lowBerthCount * LOW_BERTH.occupants + emergencyCount * EMERGENCY_LOW_BERTH.occupants;
@@ -1323,6 +1342,7 @@ export function sheet(design: Design): Sheet {
     crew,
     crewTotal,
     passengers,
+    marines,
     wageBill,
     airlocks,
     driveAndPlantTons: tons(driveTons + plantTons),

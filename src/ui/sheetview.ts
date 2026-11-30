@@ -174,7 +174,7 @@ function powerPanel(sheet: Sheet): Element {
 
 function crewPanel(sheet: Sheet): Element {
   const { high, middle, low } = sheet.passengers;
-  const carried = high + middle + low;
+  const carried = high + middle + low + sheet.marines;
   const rows = sheet.crew.flatMap((entry) => [
     el("dt", {}, [entry.count > 1 ? `${entry.label} x${entry.count}` : entry.label]),
     el("dd", {}, [monthly(entry.count * entry.salary)]),
@@ -186,6 +186,7 @@ function crewPanel(sheet: Sheet): Element {
       if (count === 0) continue;
       rows.push(el("dt", { class: "aside" }, [`${label} passengers`]), el("dd", { class: "aside" }, [figure(count, 0)]));
     }
+    if (sheet.marines > 0) rows.push(el("dt", { class: "aside" }, ["Marines"]), el("dd", { class: "aside" }, [figure(sheet.marines, 0)]));
   }
   if (rows.length === 0) return panel("Crew", el("p", { class: "muted" }, ["None."]));
   return panel(

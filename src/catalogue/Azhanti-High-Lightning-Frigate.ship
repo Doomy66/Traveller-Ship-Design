@@ -146,7 +146,7 @@
     },
     {
       "flat": "armoury",
-      "quantity": 60
+      "quantity": 63
     },
     {
       "flat": "medicalBay",
@@ -183,5 +183,6 @@
       "software": "intellect"
     }
   ],
-  "version": 1
+  "version": 1,
+  "marines": 150
 }

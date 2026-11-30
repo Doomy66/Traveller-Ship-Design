@@ -281,6 +281,12 @@ export interface Design {
   readonly emergencyLowBerths?: number;
   readonly commonAreaTons?: number;
   readonly passengers?: PassengerChoice;
+  /**
+   * Marines or ship's troops carried, who have no function aboard. They are
+   * not crew: they need a berth, and barracks are built for them, but no
+   * officer, steward or wage. ShipSpec 4.10.5.
+   */
+  readonly marines?: number;
   readonly software?: readonly SoftwareChoice[];
   /**
    * The ship's floor plan, if it has one. Nothing in the engine reads it and

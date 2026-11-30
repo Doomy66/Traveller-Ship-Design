@@ -918,6 +918,8 @@ function accommodation(host: FormHost): Element {
       labelled("High passengers", number(p.high, (high) => setPassengers({ high: high ?? 0 }), { min: 0, step: 1 })),
       labelled("Middle", number(p.middle, (middle) => setPassengers({ middle: middle ?? 0 }), { min: 0, step: 1 })),
       labelled("Low", number(p.low, (low) => setPassengers({ low: low ?? 0 }), { min: 0, step: 1 })),
+    ],
+    [
       labelled("Marines", number(d.marines, (marines) => host.rebuild({ marines: marines === 0 ? undefined : marines }), { min: 0, step: 1 }),
         "Marines or ship's troops. Not crew: they need a berth, barracks or a stateroom, but no officer, steward or wage."),
     ],

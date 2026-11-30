@@ -6,7 +6,7 @@ user. Dates are the day the release was tagged.
 ## Unreleased
 
 - **Marines.** Under Install staterooms, a ship can say how many marines or ship's troops it carries. They are listed under the crew with the passengers, need a berth each (barracks are built for them), and need no officer, steward or wage. An armoury is checked against a ton for every 25 crew or five marines. The Musuna Frigate, Azhanti High Lightning Frigate and Broadsword Mercenary Cruiser now carry theirs, and three catalogue ships have bigger armouries to match.
-- **The Gremlin Strike Boat is updated**: a military ship now, with crystaliron 10 and 110 tons of hold.
+- **The Gremlin Strike Boat is updated**: a military ship now, with crystaliron 10, a boarding party of 24 marines with six tons of armoury for them, and 105 tons of hold.
 
 ## 2.1.0 — 2026-11-26
 

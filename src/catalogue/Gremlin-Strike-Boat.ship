@@ -1,7 +1,7 @@
 {
   "name": "Gremlin Strike Boat",
   "tl": 12,
-  "notes": "Desinged for interdiction and anti piracy. It runs down merchants at Thrust 5, cripples them with an ion cannon so the prize stays intact, and puts a boarding party across through a breaching tube while the grappling arm holds the target close. A particle barbette and six triple turrets deal with anyone who objects. The hold takes over 100 tons of plunder, the brig and low berths take the crew, and with scoops and a fuel processor it never has to show its face at a starport.",
+  "notes": "Designed for interdiction, anti piracy and general mayhem. It runs down merchants at Thrust 5, cripples them with an ion cannon so the prize stays intact, and puts a boarding party of 24 Marines across through a breaching tube while the grappling arm holds the target close. A particle barbette and six triple turrets deal with anyone who objects. The hold takes over 100 tons of plunder, the brig and low berths take the crew, and with scoops and a fuel processor it never has to show its face at a Starport.",
   "military": true,
   "hull": {
     "tons": 800,
@@ -87,7 +87,7 @@
     },
     {
       "flat": "armoury",
-      "quantity": 1
+      "quantity": 6
     },
     {
       "flat": "brig"
@@ -211,8 +211,8 @@
         "tons": 2
       },
       "system:5": {
-        "label": "Armoury",
-        "tons": 1
+        "label": "Armoury x6",
+        "tons": 6
       },
       "system:6": {
         "label": "Brig",
@@ -244,8 +244,9 @@
       },
       "cargo": {
         "label": "Cargo",
-        "tons": 110
+        "tons": 105
       }
     }
-  }
+  },
+  "marines": 24
 }

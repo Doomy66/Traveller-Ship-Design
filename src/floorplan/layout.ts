@@ -7,8 +7,8 @@
  * whichever side of the corridor is shorter so far, so the two sides keep
  * level. Fuel is left for the
  * designer, since a plan need not show it (FP 3.5). A ship too long
- * for one deck goes on to the next, with a lift at the bow end of every
- * corridor joining them.
+ * for one deck goes on to the next, with a lift amidships joining them, in a
+ * square of its own off the corridor so it does not block the way.
  *
  * It lays floors and the lifts between decks: no doors, which are the
  * designer's to place, and no library pieces.
@@ -247,23 +247,23 @@ function arrange(rooms: readonly Room[], wanted?: number): { laid: Laid[]; lengt
   }
 }
 
-/** Rooms put on decks and sides, a deck at most `most` squares long. Corridors start one square in from x = 0, where the lift goes. */
+/** Rooms put on decks and sides, a deck at most `most` squares long, from x = 0. */
 function arrangeWithin(rooms: readonly Room[], most: number): { laid: Laid[]; lengths: number[] } {
   const laid: Laid[] = [];
   const lengths: number[] = [];
   let deck = 0;
-  let north = 1;
-  let south = 1;
+  let north = 0;
+  let south = 0;
   for (const room of rooms) {
     let side: "north" | "south" = north <= south ? "north" : "south";
     let at = side === "north" ? north : south;
-    if (at + room.width - 1 > most && (north > 1 || south > 1)) {
+    if (at + room.width > most && (north > 0 || south > 0)) {
       lengths[deck] = Math.max(north, south);
       deck += 1;
-      north = 1;
-      south = 1;
+      north = 0;
+      south = 0;
       side = "north";
-      at = 1;
+      at = 0;
     }
     laid.push({ room, deck, x: at, side });
     if (side === "north") north = at + room.width;
@@ -288,13 +288,44 @@ function roomSquares(room: Room, x: number, corridor: number, side: "north" | "s
   return out;
 }
 
+/**
+ * Where the lift goes along the corridor: amidships, at the middle of the
+ * shortest deck that has rooms, so it is on every deck's corridor.
+ */
+function liftColumn(lengths: readonly number[]): number {
+  const filled = lengths.filter((n) => n > 0);
+  return Math.floor(Math.min(...filled) / 2);
+}
+
+/**
+ * Rooms on the north side moved aft to leave the lift's column clear. A room
+ * that would cover it starts just past it, and the rooms after it move with
+ * it; `lengths` grows to take them.
+ */
+function makeRoomForLift(laid: readonly Laid[], lift: number, lengths: number[]): Laid[] {
+  const shift = new Map<number, number>();
+  return laid.map((entry) => {
+    if (entry.side !== "north") return entry;
+    let by = shift.get(entry.deck);
+    if (by === undefined) {
+      if (entry.x + entry.room.width <= lift) return entry;
+      by = Math.max(lift + 1 - entry.x, 0);
+      shift.set(entry.deck, by);
+    }
+    const moved = { ...entry, x: entry.x + by };
+    lengths[entry.deck] = Math.max(lengths[entry.deck]!, moved.x + entry.room.width);
+    return moved;
+  });
+}
+
 /** A suggested plan for the manifest, keeping what the old plan remembered. */
 export function suggestLayout(manifest: Manifest, remembered: FloorPlan["remembered"] = {}, deckCount?: number): FloorPlan {
   const rooms = roomsFor(manifest);
   const arranged = arrange(rooms, deckCount);
-  const { laid } = arranged;
   // Decks asked for beyond those the rooms filled are there, and empty, to draw on.
   const lengths = [...arranged.lengths, ...Array.from({ length: Math.max(0, (deckCount ?? 0) - arranged.lengths.length) }, () => 0)];
+  const lift = lengths.length > 1 ? liftColumn(lengths) : undefined;
+  const laid = lift === undefined ? arranged.laid : makeRoomForLift(arranged.laid, lift, lengths);
   // Every deck's corridor is on the same row, so decks line up over one another.
   const corridor = laid.reduce((most, l) => (l.side === "north" ? Math.max(most, l.room.depth) : most), 0);
   const cells: Record<string, Owner>[] = lengths.map(() => ({}));
@@ -306,7 +337,11 @@ export function suggestLayout(manifest: Manifest, remembered: FloorPlan["remembe
   for (const [deck, length] of lengths.entries()) {
     for (let x = 0; x < length; x++) set(deck, x, corridor, CORRIDOR);
     if (length === 0) continue;
-    if (lengths.length > 1) fixtures.push({ kind: "lift", deck, x: 0, y: corridor, rotation: 0 });
+    if (lift === undefined) continue;
+    // The lift stands in a square of its own on the bow side of the corridor,
+    // at the same place on every deck, so the decks' lifts line up.
+    set(deck, lift, corridor - 1, CORRIDOR);
+    fixtures.push({ kind: "lift", deck, x: lift, y: corridor - 1, rotation: 0 });
   }
   for (const { room, deck, x, side } of laid) {
     const squares = roomSquares(room, x, corridor, side);

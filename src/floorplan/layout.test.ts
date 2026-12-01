@@ -13,7 +13,7 @@ import { check } from "./check";
 import { regions } from "./geometry";
 import { suggestedDecks, suggestLayout } from "./layout";
 import { manifest } from "./manifest";
-import { CORRIDOR, parseCell } from "./plan";
+import { CORRIDOR, cellKey, parseCell } from "./plan";
 
 const EVERY_SHIP: readonly Design[] = [
   SCOUT_COURIER,
@@ -58,6 +58,23 @@ describe("the suggested layout", () => {
     const plan = suggestLayout(manifest(big));
     expect(plan.decks.length).toBeGreaterThan(1);
     expect(plan.fixtures.filter((f) => f.kind === "lift")).toHaveLength(plan.decks.length);
+  });
+
+  it("puts the lift amidships, beside the corridor, in the same place on every deck", () => {
+    const big = CATALOGUE.map((e) => e.design).reduce((a, b) => (b.hull.tons > a.hull.tons ? b : a));
+    const plan = suggestLayout(manifest(big));
+    const lifts = plan.fixtures.filter((f) => f.kind === "lift");
+    expect(new Set(lifts.map((f) => `${f.x},${f.y}`)).size).toBe(1);
+    const { x, y } = lifts[0]!;
+    for (const deck of plan.decks) {
+      const corridor = Object.entries(deck.cells).filter(([, o]) => o === CORRIDOR).map(([k]) => parseCell(k));
+      const row = corridor.filter(([, cy]) => cy === y + 1).map(([cx]) => cx);
+      // Off the corridor, so nobody has to walk through it, and well clear of the bow.
+      expect(row).toContain(x);
+      expect(deck.cells[cellKey(x, y)]).toBe(CORRIDOR);
+      expect(x).toBeGreaterThan(Math.max(...row) / 4);
+      expect(x).toBeLessThan((Math.max(...row) * 3) / 4);
+    }
   });
 });
 

@@ -8,7 +8,7 @@ user. Dates are the day the release was tagged.
 - **Suggest a layout leaves the doors to you.** It lays the rooms, corridors and lifts and no longer puts a door on every room.
 - **Lifts amidships.** On a ship of several decks, Suggest a layout puts the lift halfway along, in a square beside the corridor, rather than at the nose.
 - **Marines.** Under Install staterooms, a ship can say how many marines or ship's troops it carries. They are listed under the crew with the passengers, need a berth each (barracks are built for them), and need no officer, steward or wage. An armoury is checked against a ton for every 25 crew or five marines. The Musuna Frigate, Azhanti High Lightning Frigate and Broadsword Mercenary Cruiser now carry theirs, and three catalogue ships have bigger armouries to match.
-- **The Gremlin Strike Boat is updated**: a military ship now, with crystaliron 10, a boarding party of 24 marines with six tons of armoury for them, and 105 tons of hold.
+- **The Gremlin Strike Boat is updated**: a military ship now, with Thrust 6, crystaliron 10, a boarding party of 24 marines with six tons of armoury for them, 87 tons of hold, and a two-deck floor plan.
 
 ## 2.1.0 — 2026-11-26
 

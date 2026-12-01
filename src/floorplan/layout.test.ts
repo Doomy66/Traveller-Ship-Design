@@ -33,12 +33,11 @@ describe("the suggested layout", () => {
     expect(report.problems.filter((p) => p.severity === "warning" && p.clause !== "5.3")).toEqual([]);
   });
 
-  it("gives each stateroom its own room of six squares with a door to the corridor", () => {
+  it("gives each stateroom its own room of six squares", () => {
     const m = manifest(SCOUT_COURIER);
     const plan = suggestLayout(m);
     const tally = check(m, plan).tallies.find((t) => t.key === "staterooms");
     expect(tally?.rooms).toEqual({ wanted: 4, drawn: 4 });
-    expect(plan.fixtures.filter((f) => f.kind === "door")).toHaveLength(m.components.filter((c) => c.group !== "fuel" && c.target > 0).length + 3);
     expect(check(m, plan).tallies.find((t) => t.key === "fuel")?.status).toBe("unplaced");
   });
 
@@ -63,13 +62,13 @@ describe("the suggested layout", () => {
 });
 
 describe("what the suggested layout draws", () => {
-  it.each(EVERY_SHIP.map((d) => [d.name, d] as const))("lays only floors, doors and lifts on the %s, no library pieces", (_, design) => {
+  it.each(EVERY_SHIP.map((d) => [d.name, d] as const))("lays only floors and lifts on the %s, no doors or library pieces", (_, design) => {
     const plan = suggestLayout(manifest(design));
-    expect(new Set(plan.fixtures.map((f) => f.kind))).toEqual(new Set(plan.decks.length > 1 ? ["door", "lift"] : ["door"]));
+    expect(new Set(plan.fixtures.map((f) => f.kind))).toEqual(new Set(plan.decks.length > 1 ? ["lift"] : []));
     expect(plan.tiles).toEqual([]);
   });
 
-  it("still draws each stateroom two squares by three, with its door on the corridor", () => {
+  it("still draws each stateroom two squares by three, along the corridor", () => {
     const m = manifest(FREE_TRADER);
     const plan = suggestLayout(m);
     const rooms = regions(plan.decks[0]!).filter((r) => r.owner.startsWith("staterooms#"));
@@ -78,9 +77,6 @@ describe("what the suggested layout draws", () => {
       const xs = room.squares.map(([x]) => x);
       const ys = room.squares.map(([, y]) => y);
       expect([Math.max(...xs) + 0.5 - Math.min(...xs), Math.max(...ys) + 0.5 - Math.min(...ys)]).toEqual([2, 3]);
-      const x0 = Math.min(...xs);
-      const door = plan.fixtures.find((f) => f.kind === "door" && f.x >= x0 && f.x < x0 + 2 && (f.y === Math.min(...ys) || f.y === Math.max(...ys) + 0.5));
-      expect(door).toBeDefined();
     }
   });
 });

@@ -5,24 +5,25 @@
  * corridor, in order from the bow: command and weapons, accommodation, the
  * ship's systems, craft, cargo and, aft, the drives. Each room goes on
  * whichever side of the corridor is shorter so far, so the two sides keep
- * level, and each gets a door onto the corridor. Fuel is left for the
+ * level. Fuel is left for the
  * designer, since a plan need not show it (FP 3.5). A ship too long
  * for one deck goes on to the next, with a lift at the bow end of every
  * corridor joining them.
  *
- * It lays floors, doors and the lifts between decks, and no library pieces.
+ * It lays floors and the lifts between decks: no doors, which are the
+ * designer's to place, and no library pieces.
  * Where a component is plainly one of the library's fitted rooms at its size,
  * the room takes that room's shape, so the piece can be laid on it after:
  * staterooms, workshops, medical bays, laboratories, briefing rooms, brigs,
  * and common areas as lounges, and an air/raft's bay.
  *
  * It is a starting point to move about, not a design: the rooms are the right
- * size and reachable, and the rest is the designer's.
+ * size and along the corridor, and the rest is the designer's.
  */
 
 import type { Component, ComponentGroup, Manifest } from "./manifest";
 import { SQUARES_PER_STATEROOM } from "./manifest";
-import type { Deck, EdgeFixture, Fixture, FloorPlan, Owner } from "./plan";
+import type { Deck, Fixture, FloorPlan, Owner } from "./plan";
 import { CORRIDOR, PLAN_VERSION, area, cellKey, instanceOwner } from "./plan";
 import { symbolById } from "./symbols";
 
@@ -310,10 +311,6 @@ export function suggestLayout(manifest: Manifest, remembered: FloorPlan["remembe
   for (const { room, deck, x, side } of laid) {
     const squares = roomSquares(room, x, corridor, side);
     for (const [sx, sy] of squares) set(deck, sx, sy, room.owner);
-    const wall = side === "north" ? corridor : corridor + 1;
-    // The middle of the room's run along the corridor, on the wall between them.
-    const door: EdgeFixture = { kind: "door", deck, x: x + Math.floor((room.width - 1) / 2), y: wall, edge: "n" };
-    fixtures.push(door);
   }
 
   const decks: Deck[] = lengths.map((_, i) => ({ name: `Deck ${i + 1}`, cells: cells[i]! }));

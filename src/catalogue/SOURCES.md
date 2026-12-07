@@ -1,6 +1,6 @@
 # Ship catalogue sources
 
-These designs come from Mainline's `ships/` folder. They were built there with a copy of this designer's engine, and are the same `.ship` files the application saves.
+These designs come from Mainline's `ships/` folder. They were built there with a copy of this designer's engine, and are the same `.ship` files the application saves. The one exception is the Core Rulebook's Seeker, built here from page 192 of the book.
 
 Every design is built under Mongoose *High Guard Update 2022*, and `catalogue.test.ts` checks that each one opens with no errors. The published figures set the tonnage, drives, armament and role. The rest (power plant, fuel, bridge, computer, sensors, staterooms, cargo) is filled in to make a legal HG2022 design. Cargo is whatever tonnage is left over, so it often differs from the source. The crew is what the HG2022 crew table gives, which can be well above the source's figure on heavily armed ships. Where a source carries marines or troops, barracks or double-occupancy staterooms are added for them.
 
@@ -42,6 +42,7 @@ The carriers that buy them are repriced to match: the Hyperion's snubs, the Tern
 | Subsidised Liner | Subsidised-Liner.ship | https://wiki.travellerrpg.com/Type_M_class_Subsidized_Liner | Classic / T5 | Built at TL12. Close translation otherwise; unarmed as in the source. |
 | Yacht | Yacht.ship | https://wiki.travellerrpg.com/Type_Y_class_Yacht | Classic (FASA ACS vol. 2) | Kept at the source's TL9. The owner's suite is one luxury stateroom. Extra fuel for a second jump. |
 | Safari Ship | Safari-Ship.ship | https://wiki.travellerrpg.com/Type_K_class_Safari_Ship | Classic | Built at TL11. The double turret the source leaves empty gets a pulse laser and a sandcaster. Capture tanks are a custom 14-ton system. |
+| Seeker Mining Ship (Core) | Seeker-Mining-Ship-Core.ship | Traveller Core Rulebook 2022, page 192 | Mongoose 2e | Built as printed: five mining drones, an empty double turret, military sensors. Prices to the printed MCr33.8355. High Guard 2022 makes crystaliron armour 4 six tons where the Core printed five, so the cargo is 25 tons, not 26. |
 | Seeker Mining Ship | Seeker-Mining-Ship.ship | https://wiki.travellerrpg.com/Type_J_class_Seeker | Classic / T5 | Built at TL11 (lowest TL with jump-2). The mining laser is a laser drill, sharing a double turret with a sandcaster. |
 | Laboratory Ship | Laboratory-Ship.ship | https://wiki.travellerrpg.com/Type_L_class_Laboratory_Ship | Classic | Dispersed structure hull, as in HG2022. Close translation otherwise. |
 | Mercenary Cruiser | Mercenary-Cruiser.ship | https://wiki.travellerrpg.com/Type_C_class_Mercenary_Cruiser | Classic | The source has 8 bare hardpoints; 4 get a double turret (beam laser and sandcaster). The ATVs ride inside the cutter modules and are not listed. |

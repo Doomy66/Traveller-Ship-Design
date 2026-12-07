@@ -1,0 +1,64 @@
+{
+  "name": "Seeker Mining Ship (Core)",
+  "notes": "The Core Rulebook's seeker: a scout hull refitted for one well-skilled prospector, trading staterooms and fuel for a larger cargo bay and a set of five mining drones. Source: Traveller Core Rulebook 2022, page 192.",
+  "tl": 12,
+  "standardDesign": true,
+  "hull": {
+    "tons": 100,
+    "configuration": "streamlined"
+  },
+  "armour": {
+    "type": "crystaliron",
+    "protection": 4
+  },
+  "manoeuvre": 2,
+  "jump": 2,
+  "powerPlant": {
+    "type": "fusion12",
+    "tons": 4,
+    "weeks": 4
+  },
+  "bridge": {
+    "kind": "standard"
+  },
+  "computer": {
+    "processing": 5,
+    "bis": true
+  },
+  "sensors": "military",
+  "weapons": [
+    {
+      "kind": "turret",
+      "mount": "double"
+    }
+  ],
+  "systems": [
+    {
+      "fuelScoops": true
+    },
+    {
+      "perTon": "fuelProcessor",
+      "tons": 1
+    },
+    {
+      "flat": "miningDrones"
+    }
+  ],
+  "staterooms": 2,
+  "software": [
+    {
+      "software": "jumpControl",
+      "level": 2
+    },
+    {
+      "software": "library"
+    },
+    {
+      "software": "manoeuvre"
+    },
+    {
+      "software": "intellect"
+    }
+  ],
+  "version": 1
+}

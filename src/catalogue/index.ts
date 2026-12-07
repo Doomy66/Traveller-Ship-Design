@@ -36,6 +36,7 @@ const ORIGINAL = new Set([
   "Gremlin-Strike-Boat.ship",
   "Maul-class-Bombardment-Ship.ship",
   "Roam-Pod.ship",
+  "Rockhound-Prospector.ship",
   "Snub.ship",
   "Snub-2.ship",
   "Swan.ship",

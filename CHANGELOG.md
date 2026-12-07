@@ -5,7 +5,7 @@ user. Dates are the day the release was tagged.
 
 ## Unreleased
 
-- **The Rockhound Prospector joins the example ships**, under Original designs: a 200-ton jump-2 belt prospector built for TravellerOne's mining, with a mineral detection suite, ten mining drones, three laser drills and 69 tons of hold, and a floor plan. It flies with a pilot who is also the astrogator, an engineer, a gunner and a sensor operator.
+- **The Rockhound Prospector joins the example ships**, under Original designs: a 200-ton jump-2 belt prospector built for TravellerOne's mining, with a mineral detection suite, ten mining drones, a turret of two laser drills and a sandcaster, and 69 tons of hold, and a floor plan. It flies with a pilot who is also the astrogator, an engineer, a gunner and a sensor operator.
 - **Set the crew by hand.** A new step, Determine crew, starts from the Crew Requirements table's crew and lets you merge two jobs in one person, add a job or leave one out. The sheet shows the crew you set, and notes any job the table asks for that it covers fewer times.
 - **Suggest a layout leaves the doors to you.** It lays the rooms, corridors and lifts and no longer puts a door on every room.
 - **Lifts amidships.** On a ship of several decks, Suggest a layout puts the lift halfway along, in a square beside the corridor, rather than at the nose.

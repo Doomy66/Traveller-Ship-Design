@@ -1,6 +1,6 @@
 {
   "name": "Rockhound Prospector",
-  "notes": "A belt prospector for a small crew. Improved sensors and a mineral detection suite find the rich sites and say what is in them; ten mining drones and a triple turret of laser drills dig, and the ore goes straight into a hold of nearly seventy tons. Jump-2 and eight weeks of power let it work a far belt, and its scoops and processor refuel it at any gas giant on the way.",
+  "notes": "A belt prospector for a small crew. Improved sensors and a mineral detection suite find the rich sites and say what is in them; ten mining drones and two laser drills dig, with a sandcaster beside the drills in their turret for anyone who takes an interest, and the ore goes straight into a hold of nearly seventy tons. Jump-2 and eight weeks of power let it work a far belt, and its scoops and processor refuel it at any gas giant on the way.",
   "tl": 12,
   "hull": {
     "tons": 200,
@@ -32,7 +32,7 @@
       "weapons": [
         "laserDrill",
         "laserDrill",
-        "laserDrill"
+        "sandcaster"
       ]
     }
   ],
@@ -1475,7 +1475,7 @@
         "tons": 3
       },
       "weapon:0": {
-        "label": "Triple Turret (Laser Drill x3)",
+        "label": "Triple Turret (Laser Drill x2, Sandcaster)",
         "tons": 1
       },
       "system:0": {

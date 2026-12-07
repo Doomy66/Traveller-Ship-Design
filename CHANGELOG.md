@@ -3,9 +3,14 @@
 The version in [package.json](package.json) is the one number that reaches a
 user. Dates are the day the release was tagged.
 
-## Unreleased
+## 2.2.0 — 2026-12-07
+
+A crew can be set by hand, ships carry marines, and Suggest a layout puts the
+lift amidships and leaves the doors to you. The Rockhound Prospector and the
+Core Rulebook's Seeker join the example ships.
 
 - **The Rockhound Prospector joins the example ships**, under Original designs: a 200-ton jump-2 belt prospector built for TravellerOne's mining, with a mineral detection suite, ten mining drones, a turret of two laser drills and a sandcaster, and 69 tons of hold, and a floor plan. It flies with a pilot who is also the astrogator, an engineer, a gunner and a sensor operator.
+- **The Seeker joins the example ships**, from the Core Rulebook, in a group of its own.
 - **Set the crew by hand.** A new step, Determine crew, starts from the Crew Requirements table's crew and lets you merge two jobs in one person, add a job or leave one out. The sheet shows the crew you set, and notes any job the table asks for that it covers fewer times.
 - **Suggest a layout leaves the doors to you.** It lays the rooms, corridors and lifts and no longer puts a door on every room.
 - **Lifts amidships.** On a ship of several decks, Suggest a layout puts the lift halfway along, in a square beside the corridor, rather than at the nose.

@@ -66,6 +66,7 @@ Clauses are numbered so they can be cited from code and tests. Page numbers are 
 | `staterooms`, `doubleOccupancy`, `lowBerths`, `emergencyLowBerths`, `commonAreaTons` | Accommodation | 4.12 |
 | `passengers` | High, middle and low passengers the ship is meant to carry, for the steward and medic rules | 4.10 |
 | `marines` | Marines or ship's troops carried, who are not crew | 4.10.5 |
+| `crew[]` | The crew as flown, set by hand: each line some jobs, merged in one person, and how many | 4.10.6 |
 | `software[]` | Packages and their levels | 4.7 |
 
 3.4 A design also carries **notes**: what the ship is for, in the designer's own words. No rule reads them, but the book gives every ship a paragraph of it and a sheet without one is only a list of parts. They save with the design and print with the sheet.
@@ -349,6 +350,8 @@ Rounding up gives the Corvette three where the book gives two. Rounding down giv
 4.10.5 **Marines and ship's troops** are carried, not crew. The book's barracks (page 51) are for exactly them: soldiers with no function aboard the ship. A design says how many it carries, and the sheet lists them under the crew, beside the passengers, with no wage, since the Crew Requirements table gives them none. The Kinunir on page 214 counts its 35 marines as basic passengers, needing neither officer nor steward, and so does the engine: they add nothing to the officers or stewards, but a commercial ship's medics, one per 120 crew and passengers, count them. Every marine needs a berth of their own, a stateroom place or a ton of barracks, and the check of 6.2 counts them among those awake.
 
 4.10.5.1 **An armoury** (page 59) wants a ton for every 25 crew or five marines. A ship need not have one, but one it has is checked against that, and a warning given when it is short: `crew / 25 + marines / 5`, rounded up. A ship carrying marines with no armoury at all is noted, with the size that would serve.
+
+4.10.6 **A crew set by hand.** The Crew Requirements table gives the crew a ship should have, and the book says Travellers may run theirs differently; its own sheets do, with "the pilot also operates the launch" (7.4.1). A design may set its crew by hand: lines of one or more jobs and how many people do them, more than one job meaning one person doing all of them. That crew replaces the table's on the sheet, for wages, berths, the armoury and anything else that counts the crew, and the table's crew is kept beside it to compare with. A person doing several jobs is paid the best salary of them, which the book does not settle. Every job the table asks for that the crew set by hand covers fewer times is noted, with both figures; a job added that the table does not ask for, such as a sensor operator on a small ship, is not. Officers and medics are not worked out for a crew set by hand: they are part of it if the designer puts them there.
 
 ### 4.11 Install optional systems (pages 44-64)
 

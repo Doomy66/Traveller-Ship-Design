@@ -162,7 +162,10 @@ export interface PowerEntry {
 }
 
 export interface CrewEntry {
+  /** The job, or the first of several merged in one person. */
   readonly role: CrewRole;
+  /** Every job a person in this line does, where it is more than one. ShipSpec 4.10.6. */
+  readonly roles?: readonly CrewRole[];
   readonly label: string;
   readonly count: number;
   /** Cr per month at skill 1. */
@@ -210,6 +213,8 @@ export interface Sheet {
     readonly total: number;
   };
   readonly crew: readonly CrewEntry[];
+  /** The Crew Requirements table's crew, which `crew` is unless the design sets its own. ShipSpec 4.10.6. */
+  readonly tableCrew: readonly CrewEntry[];
   readonly crewTotal: number;
   /** What the ship is meant to carry, which the crew rules read. ShipSpec 4.10.2. */
   readonly passengers: { readonly high: number; readonly middle: number; readonly low: number };
@@ -1276,6 +1281,36 @@ export function sheet(design: Design): Sheet {
       crew.push({ role: "officer", label: CREW_ROLES.officer.label, count: officers, salary: CREW_ROLES.officer.salary });
     }
   }
+  // A crew set by hand replaces the table's, which is kept to compare with.
+  // Each job it covers fewer times than the table asks for is noted: the book
+  // allows a crew to be run differently, at a cost. ShipSpec 4.10.6.
+  const tableCrew = [...crew];
+  if (design.crew !== undefined) {
+    crew.length = 0;
+    for (const line of design.crew) {
+      const roles: readonly CrewRole[] = line.roles.length > 0 ? line.roles : ["pilot"];
+      const count = line.count ?? 1;
+      if (count <= 0) continue;
+      crew.push({
+        role: roles[0]!,
+        ...(roles.length > 1 ? { roles: [...roles] } : {}),
+        label: roles.map((role) => CREW_ROLES[role].label).join("/"),
+        count,
+        // One person doing several jobs is paid as the best paid of them.
+        salary: Math.max(...roles.map((role) => CREW_ROLES[role].salary)),
+      });
+    }
+    const covered = (role: CrewRole) =>
+      crew.reduce((sum, entry) => sum + ((entry.roles ?? [entry.role]).includes(role) ? entry.count : 0), 0);
+    const wanted = new Map<CrewRole, number>();
+    for (const entry of tableCrew) wanted.set(entry.role, (wanted.get(entry.role) ?? 0) + entry.count);
+    for (const [role, asked] of wanted) {
+      const has = covered(role);
+      if (has < asked) {
+        note(`The crew set by hand has ${has} ${CREW_ROLES[role].label.toLowerCase()} where the Crew Requirements table asks for ${asked}.`, "4.10.6");
+      }
+    }
+  }
   const crewTotal = crew.reduce((sum, entry) => sum + entry.count, 0);
   const wageBill = crew.reduce((sum, entry) => sum + entry.count * entry.salary, 0);
 
@@ -1340,6 +1375,7 @@ export function sheet(design: Design): Sheet {
       total: tons(totalFuel),
     },
     crew,
+    tableCrew,
     crewTotal,
     passengers,
     marines,

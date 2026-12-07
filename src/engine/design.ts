@@ -15,6 +15,7 @@ import type {
   BayWeapon,
   Canister,
   CockpitKind,
+  CrewRole,
   CustomisationGrade,
   FlatSystem,
   HullConfiguration,
@@ -227,6 +228,16 @@ export interface PassengerChoice {
   readonly low: number;
 }
 
+/**
+ * One line of a crew set by hand: how many people, and the jobs each of them
+ * does. More than one job merges them in one person, as the book's own sheets
+ * do when "the pilot also operates the launch". ShipSpec 4.10.6.
+ */
+export interface CrewChoice {
+  readonly roles: readonly CrewRole[];
+  readonly count?: number;
+}
+
 export interface Design {
   readonly version?: number;
   readonly name: string;
@@ -287,6 +298,13 @@ export interface Design {
    * officer, steward or wage. ShipSpec 4.10.5.
    */
   readonly marines?: number;
+  /**
+   * The crew the ship actually flies with, where it departs from the Crew
+   * Requirements table: jobs merged, added or left out. Absent, the table's
+   * crew. The sheet notes every job it covers fewer times than the table asks.
+   * ShipSpec 4.10.6.
+   */
+  readonly crew?: readonly CrewChoice[];
   readonly software?: readonly SoftwareChoice[];
   /**
    * The ship's floor plan, if it has one. Nothing in the engine reads it and

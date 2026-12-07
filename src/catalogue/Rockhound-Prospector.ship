@@ -67,6 +67,29 @@
     }
   ],
   "version": 1,
+  "crew": [
+    {
+      "roles": [
+        "pilot",
+        "astrogator"
+      ]
+    },
+    {
+      "roles": [
+        "engineer"
+      ]
+    },
+    {
+      "roles": [
+        "gunner"
+      ]
+    },
+    {
+      "roles": [
+        "sensorOperator"
+      ]
+    }
+  ],
   "floorPlan": {
     "version": 2,
     "decks": [

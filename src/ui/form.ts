@@ -31,6 +31,7 @@ import {
   BAY_WEAPONS,
   CANISTERS,
   COMPUTERS,
+  CREW_ROLES,
   FLAT_SYSTEMS,
   FUEL_SCOOPS,
   GRADES,
@@ -57,6 +58,7 @@ import {
 } from "../rules/index";
 import type {
   AutomationLevel,
+  CrewRole,
   FlatSystem,
   PerHullTonSystem,
   PerTonSystem,
@@ -66,6 +68,7 @@ import type {
 } from "../rules/index";
 import type {
   CraftChoice,
+  CrewChoice,
   Customisation,
   Design,
   JumpChoice,
@@ -109,7 +112,7 @@ export interface FormHost {
 
 export const STEP_IDS = [
   "ship", "hull", "armour", "drives", "power", "fuel", "bridge", "computer",
-  "software", "sensors", "weapons", "ordnance", "systems", "craft", "quarters",
+  "software", "sensors", "weapons", "ordnance", "systems", "craft", "crew", "quarters",
 ] as const;
 
 /**
@@ -155,7 +158,7 @@ export function renderForm(into: Element, host: FormHost): void {
   // optional systems that berth them.
   for (const section of [
     ship, hull, armour, drives, powerPlant, fuel, bridge, computer, software,
-    sensors, weapons, ordnance, systems, craft, accommodation,
+    sensors, weapons, ordnance, systems, craft, crew, accommodation,
   ]) {
     into.append(section(host));
   }
@@ -884,6 +887,45 @@ function systems(host: FormHost): Element {
       listEditor(rows, (i) => set(live().filter((_, k) => k !== i)), "Add a system", () =>
         set([...live(), { flat: "workshop" }])),
     ]]);
+}
+
+// ------------------------------------------------------------------- the crew
+
+/**
+ * The crew, from the table or set by hand. Setting it by hand starts from the
+ * table's crew, so the designer changes what differs. ShipSpec 4.10.6.
+ */
+function crew(host: FormHost): Element {
+  const live = () => list<CrewChoice>(host, "crew");
+  const set = (crew: CrewChoice[] | undefined, how: "update" | "rebuild" = "rebuild") => host[how]({ crew });
+  const result = sheet(host.design);
+  const byHand = host.design.crew !== undefined;
+  const roles = optionsOf(CREW_ROLES);
+  const precis = `${count(result.crewTotal, "person", "people")}${byHand ? ", set by hand" : ", from the table"}`;
+
+  const toggle = check(byHand, "Set the crew by hand", (on) =>
+    set(on ? result.tableCrew.map((entry) => ({ roles: [entry.role], count: entry.count })) : undefined),
+    "Merge jobs in one person, add a job, or leave one out. The sheet notes each job covered fewer times than the table asks.");
+  if (!byHand) return step("crew", "10", "Determine crew", precis, [[toggle]]);
+
+  const rows = live().map((choice, i) => {
+    const change = (patch: Partial<CrewChoice>) => set(live().map((e, k) => (k === i ? { ...e, ...patch } : e)));
+    const [first, second] = choice.roles;
+    return el("div", { class: "row-fields" }, [
+      labelled("Job", select(first ?? "pilot", roles, (v) =>
+        change({ roles: [v as CrewRole, ...(second === undefined ? [] : [second])] }))),
+      labelled("Also", select(second, roles, (v) =>
+        change({ roles: v === "" ? [first ?? "pilot"] : [first ?? "pilot", v as CrewRole] }), "none"),
+        "A second job the same person does, such as a pilot who is also the astrogator."),
+      labelled("How many", number(choice.count ?? 1, (n) => change({ count: n ?? 1 }), { min: 1, step: 1 })),
+    ]);
+  });
+
+  return step("crew", "10", "Determine crew", precis, [
+    [toggle],
+    [listEditor(rows, (i) => set(live().filter((_, k) => k !== i)), "Add a crew member", () =>
+      set([...live(), { roles: ["gunner"], count: 1 }]))],
+  ]);
 }
 
 // --------------------------------------------------------------- the quarters

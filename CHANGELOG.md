@@ -3,6 +3,10 @@
 The version in [package.json](package.json) is the one number that reaches a
 user. Dates are the day the release was tagged.
 
+## Unreleased
+
+- **The Lodestar Mining Ship joins the example ships**, under Original designs: a 1,000-ton jump-2 miner for TravellerOne's mining, with fifty mining drones, six laser drills, a mineral detection suite, a ship's boat and 322 tons of hold. It can defend itself: crystaliron armour 5, three triple turrets of beam lasers, two of missiles and three of sandcasters. A two-deck floor plan comes with it.
+
 ## 2.2.0 — 2026-12-07
 
 A crew can be set by hand, ships carry marines, and Suggest a layout puts the

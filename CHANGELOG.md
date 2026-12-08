@@ -5,7 +5,7 @@ user. Dates are the day the release was tagged.
 
 ## Unreleased
 
-- **The Lodestar Mining Ship joins the example ships**, under Original designs: a 1,000-ton jump-2 miner for TravellerOne's mining, with fifty mining drones, six laser drills, a mineral detection suite and 360 tons of hold. It can defend itself: crystaliron armour 5, two triple turrets of beam lasers, one of missiles and two of sandcasters. A two-deck floor plan comes with it.
+- **The Lodestar Mining Ship joins the example ships**, under Original designs: a 1,000-ton jump-2 miner for TravellerOne's mining, with fifty mining drones, six laser drills, a mineral detection suite and 363 tons of hold, and a sensor operator in its crew. It can defend itself: crystaliron armour 5, two triple turrets of beam lasers and two of sandcasters. A two-deck floor plan comes with it.
 
 ## 2.2.0 — 2026-12-07
 

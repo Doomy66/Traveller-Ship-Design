@@ -1,6 +1,6 @@
 {
   "name": "Lodestar Mining Ship",
-  "notes": "A deep-belt mining ship that works far from help and can look after itself. Fifty mining drones and two turrets of laser drills strip a rich site in days, and a mineral detection suite and improved sensors, with a sensor operator to work them, find it. An ion cannon barbette to stop a ship without wrecking it, two turrets of beam lasers and two of sandcasters behind crystaliron armour see off claim jumpers and pirates, and a workshop, medical bay and armoury keep a long expedition going. Over three hundred tons of hold, jump-2, and scoops and a processor to refuel at any gas giant.",
+  "notes": "A deep-belt mining ship that works far from help and can look after itself. A mineral detection suite and improved sensors, with a sensor operator to work them, find a rich site; fifty mining drones and two turrets of laser drills strip it in days. Crystaliron armour, two turrets each of beam lasers and sandcasters, and an ion cannon barbette that stops a ship without wrecking it see off claim jumpers and pirates. A workshop, medical bay and armoury keep a long expedition going. Nearly four hundred tons of hold, jump-2, and scoops and a processor to refuel at any gas giant.",
   "tl": 12,
   "hull": {
     "tons": 1000,

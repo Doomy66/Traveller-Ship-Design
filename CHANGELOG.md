@@ -3,7 +3,9 @@
 The version in [package.json](package.json) is the one number that reaches a
 user. Dates are the day the release was tagged.
 
-## Unreleased
+## 2.3.1 — 2026-12-13
+
+The Swan and the Gremlin Strike Boat, overhauled.
 
 - **The Swan and the Gremlin Strike Boat are overhauled.** The Swan gains crystaliron 2 and two more turrets, for four, with 230 tons of hold and a floor plan of three decks. The Gremlin trades its particle barbette for a fusion barbette and carries 12 marines in place of 24, with 99 tons of hold; its floor plan is redrawn.
 

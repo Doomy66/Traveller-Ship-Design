@@ -1,0 +1,75 @@
+{
+  "name": "Type CT Cargo Carrier",
+  "notes": "Oberlindes Lines' standard thousand-ton freighter, the Susa class among them: a streamlined hull finned for flying in air, jump-3 at one gee, and four hundred tons of hold. A dozen passengers and ten low berths ride along, an air/raft goes ashore, and three triple turrets of beam lasers keep pirates honest, with seven hardpoints left empty. Source: https://wiki.travellerrpg.com/Type_CT_class_Cargo_Carrier (Classic Traveller, The Traveller Adventure p. 140).",
+  "tl": 12,
+  "standardDesign": true,
+  "hull": {
+    "tons": 1000,
+    "configuration": "streamlined"
+  },
+  "manoeuvre": 1,
+  "jump": 3,
+  "powerPlant": {
+    "type": "fusion12",
+    "tons": 27,
+    "weeks": 2
+  },
+  "bridge": {
+    "kind": "standard"
+  },
+  "computer": {
+    "processing": 20
+  },
+  "sensors": "civilian",
+  "weapons": [
+    {
+      "kind": "turret",
+      "mount": "triple",
+      "weapons": [
+        "beamLaser",
+        "beamLaser",
+        "beamLaser"
+      ],
+      "quantity": 3
+    }
+  ],
+  "craft": [
+    {
+      "label": "Air/Raft",
+      "tons": 4,
+      "cost": 0.25,
+      "kind": "vehicle",
+      "berth": "dockingSpace"
+    }
+  ],
+  "systems": [
+    {
+      "perTon": "cargoCrane"
+    }
+  ],
+  "staterooms": 23,
+  "lowBerths": 11,
+  "commonAreaTons": 23,
+  "passengers": {
+    "high": 4,
+    "middle": 8,
+    "low": 10
+  },
+  "software": [
+    {
+      "software": "manoeuvre"
+    },
+    {
+      "software": "library"
+    },
+    {
+      "software": "jumpControl",
+      "level": 3
+    },
+    {
+      "software": "fireControl",
+      "level": 1
+    }
+  ],
+  "version": 1
+}

@@ -8,6 +8,7 @@
  */
 
 import type { Design } from "../engine/design";
+import { SCOUT_COURIER_PLAN } from "./plans/scoutCourier";
 
 export const SCOUT_COURIER: Design = {
   name: "Scout/Courier",
@@ -38,4 +39,5 @@ export const SCOUT_COURIER: Design = {
     { software: "library" },
     { software: "intellect" },
   ],
+  floorPlan: SCOUT_COURIER_PLAN,
 };

@@ -13,6 +13,7 @@
  */
 
 import type { Design } from "../engine/design";
+import { FREE_TRADER_PLAN } from "./plans/freeTrader";
 
 export const FREE_TRADER: Design = {
   name: "Free Trader",
@@ -39,4 +40,5 @@ export const FREE_TRADER: Design = {
     { software: "library" },
     { software: "intellect" },
   ],
+  floorPlan: FREE_TRADER_PLAN,
 };

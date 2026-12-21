@@ -18,6 +18,7 @@
  */
 
 import type { Design } from "../engine/design";
+import { PATROL_CORVETTE_PLAN } from "./plans/patrolCorvette";
 
 export const PATROL_CORVETTE: Design = {
   name: "Patrol Corvette",
@@ -53,4 +54,5 @@ export const PATROL_CORVETTE: Design = {
     { software: "evade", level: 1 },
     { software: "fireControl", level: 1 },
   ],
+  floorPlan: PATROL_CORVETTE_PLAN,
 };

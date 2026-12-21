@@ -19,6 +19,7 @@
  */
 
 import type { Design } from "../engine/design";
+import { DESTROYER_ESCORT_PLAN } from "./plans/destroyerEscort";
 
 export const DESTROYER_ESCORT: Design = {
   name: "Destroyer Escort",
@@ -68,4 +69,5 @@ export const DESTROYER_ESCORT: Design = {
     { software: "evade", level: 2 },
     { software: "fireControl", level: 2 },
   ],
+  floorPlan: DESTROYER_ESCORT_PLAN,
 };

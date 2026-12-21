@@ -3,6 +3,10 @@
 The version in [package.json](package.json) is the one number that reaches a
 user. Dates are the day the release was tagged.
 
+## Unreleased
+
+- **Twenty-one of the book's ships have floor plans.** The Scout/Courier, Free Trader, Far Trader, Patrol Corvette and Destroyer Escort, and in the catalogue the Ship's Boat, Pinnace, Modular Cutter, Express Boat, Seeker, Safari Ship, Yacht, Dragon, Gazelle, Laboratory Ship, Subsidised Merchant and Liner, Donosev, Corsair, Mercenary Cruiser and Leviathan. Each keeps the arrangement of the book's deck plan, with every room sized to the design's own tonnage, since the printed art rarely is. Where a design carries something the book plan doesn't draw, it is placed where it makes sense. Doors and hatches are in; furniture is left to you.
+
 ## 2.3.1 — 2026-12-13
 
 The Swan and the Gremlin Strike Boat, overhauled.

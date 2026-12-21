@@ -3,9 +3,13 @@
 The version in [package.json](package.json) is the one number that reaches a
 user. Dates are the day the release was tagged.
 
-## Unreleased
+## 2.4.0 — 2026-12-21
+
+Floor plans for the book's ships, and a cargo carrier from Classic Traveller.
 
 - **Twenty-one of the book's ships have floor plans.** The Scout/Courier, Free Trader, Far Trader, Patrol Corvette and Destroyer Escort, and in the catalogue the Ship's Boat, Pinnace, Modular Cutter, Express Boat, Seeker, Safari Ship, Yacht, Dragon, Gazelle, Laboratory Ship, Subsidised Merchant and Liner, Donosev, Corsair, Mercenary Cruiser and Leviathan. Each keeps the arrangement of the book's deck plan, with every room sized to the design's own tonnage, since the printed art rarely is. Where a design carries something the book plan doesn't draw, it is placed where it makes sense. Doors and hatches are in; furniture is left to you.
+
+- **The Type CT Cargo Carrier joins the example ships.** A 1,000-ton jump-3 bulk hauler rebuilt from Classic Traveller, with three beam laser turrets and over 400 tons of hold.
 
 ## 2.3.1 — 2026-12-13
 

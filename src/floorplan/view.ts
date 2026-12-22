@@ -1,25 +1,43 @@
 /**
  * The floor plan screen. FloorPlanSpec section 10.
  *
- * The ship's components down the left, numbered as the plan's key numbers
- * them; the deck in the middle; the tools, the geomorph tiles and the
- * furniture down the right. The screen holds the editing state (which deck,
- * which tool, what is selected, where the view is, the undo history) and
- * nothing about the ship. The ship arrives as a manifest and a plan through
- * the host, every change goes back through `setPlan`, and what the panels
- * show is `check`'s report drawn out.
+ * The tools across the top; the ship's components down the left, numbered as
+ * the plan's key numbers them; the deck in the middle, with what is selected
+ * and what can be done to it over it; the pieces down the right. The screen
+ * holds the editing state (which deck, which tool, what is selected, where
+ * the view is, the undo history) and nothing about the ship. The ship arrives
+ * as a manifest and a plan through the host, every change goes back through
+ * `setPlan`, and what the panels show is `check`'s report drawn out.
  */
 
 import "./floorplan.css";
-import type { Report, Tally } from "./check";
+import type { PlanProblem, Report, Tally } from "./check";
 import { check, formatSquares } from "./check";
+import type { Clip, MiddleLine } from "./edit";
+import {
+  besides,
+  copyGroup,
+  groupBox,
+  middleLine,
+  mirrorCell,
+  mirrorFixture,
+  mirrorTile,
+  ownersForCopy,
+  paintBoth,
+  pasteClip,
+  pieceSize,
+  roomGroup,
+  turnGroup,
+} from "./edit";
 import { exportPng, exportSvg } from "./export";
-import type { Bounds } from "./geometry";
-import { bounds, regions, storedEdge } from "./geometry";
+import type { Bounds, Region } from "./geometry";
+import { bounds, regions, storedEdge, walls } from "./geometry";
+import type { IconName } from "./icons";
+import { icon } from "./icons";
 import { suggestedDecks, suggestLayout } from "./layout";
 import type { Component, ComponentGroup, Manifest } from "./manifest";
 import { squaresPerRoom } from "./manifest";
-import type { AccessKind, EdgeFixture, EdgeKind, Fixture, FloorPlan, Group, Owner, PlacedTile, Rotation, SquareFixture } from "./plan";
+import type { AccessKind, EdgeFixture, EdgeKind, Fixture, FloorPlan, Group, Owner, PlacedTile, Rotation } from "./plan";
 import {
   addDeck,
   CORRIDOR,
@@ -31,11 +49,8 @@ import {
   moveDeck,
   moveGroup,
   parseCell,
-  moveSquares,
-  moveSquaresToDeck,
   moveGroupToDeck,
   removeGroup,
-  turnSquares,
   openings,
   paint,
   placeFixture,
@@ -75,6 +90,7 @@ import {
   unmatchedAccessMarkup,
   wallsMarkup,
 } from "./render";
+import { heading } from "./solid";
 import type { SymbolCategory } from "./symbols";
 import { ACCESS_SYMBOLS, CATEGORY_LABELS, footprint, symbolById, SYMBOLS } from "./symbols";
 import type { TileEntry } from "./tiles";
@@ -102,6 +118,8 @@ export interface FloorPlanHost {
 export interface FloorPlanView {
   /** Draw everything again, after the design or the plan changed outside the screen. */
   refresh(): void;
+  /** Start afresh on another ship: its first deck, fitted, with nothing of the last one to undo. */
+  open(): void;
   /** Fit the whole plan into view. */
   fit(): void;
   /** Keys pressed while the screen is showing. Returns true if it used the key. */
@@ -125,8 +143,8 @@ type Tool =
 type Selection =
   | { readonly type: "fixture"; readonly index: number }
   | { readonly type: "tile"; readonly index: number }
-  | { readonly type: "region"; readonly squares: readonly (readonly [number, number])[] }
-  | ({ readonly type: "group" } & Group);
+  /** Several things together; or, with `room`, one room and what goes with it. */
+  | ({ readonly type: "group"; readonly room?: Owner } & Group);
 
 const GROUP_NAMES: Readonly<Record<ComponentGroup, string>> = {
   engineering: "Engineering",
@@ -144,6 +162,33 @@ const HISTORY = 200;
 
 /** The most tiles the browser lists at once; a search narrows the rest. */
 const TILE_LIST_LIMIT = 120;
+
+/** How many of the pieces last placed are kept to hand at the top of the library. */
+const RECENT = 6;
+
+/** The pieces most wanted in each kind of room, which the library puts first for it. FP 7.7. */
+const SUITS: Readonly<Record<ComponentGroup, readonly SymbolCategory[]>> = {
+  engineering: ["engineering", "consoles"],
+  fuel: ["engineering"],
+  command: ["consoles", "furniture"],
+  weapons: ["turrets", "consoles"],
+  craft: ["craft"],
+  accommodation: ["rooms", "freshers", "furniture", "common"],
+  systems: ["modules", "medical", "consoles", "furniture"],
+  cargo: ["cargo"],
+};
+
+/** How tall a room's name is on screen, where the room has space for it. */
+const LABEL_PIXELS = 13;
+
+const EDGE_NAMES: Readonly<Record<EdgeKind, string>> = { door: "Door", iris: "Iris valve", open: "Opening", wall: "Wall" };
+
+/** The keys, as the help lists them. FP 10.6.1. */
+const KEYS: readonly (readonly [string, readonly (readonly [string, string])[]])[] = [
+  ["Tools", [["V", "Select and move"], ["B", "Paint the last room again"], ["C", "Corridor"], ["E", "Erase"], ["D  I", "Door, iris valve"], ["O  W", "Opening, wall"], ["L  H  S", "Lift, hatch, stairs"], ["X", "Boxes or a brush; Shift for the other"], ["M", "Mirror: both sides at once"], ["Alt + click", "Paint with what is under the pointer"]]],
+  ["What is selected", [["Drag, arrows", "Move it by half squares; Shift + arrow for a whole one"], ["R  F", "Turn, flip"], ["Ctrl + D", "Another beside it"], ["Ctrl + C  X  V", "Copy, cut, paste: in the same place on another deck, or the nearest space"], ["Delete", "Take it away"], ["Page Up  Down", "Send it a deck up or down"], ["Shift + drag", "Everything in a box"], ["Ctrl + click", "Add one, or leave it out"], ["Ctrl + A", "Everything on the deck"], ["Right-click", "Put the tool down and select what is there"], ["Esc", "Let go"]]],
+  ["Looking", [["Wheel", "Zoom"], ["Right-drag, Space + drag", "Move the view"], ["0", "Fit the ship in"], ["[  ]", "The deck above, the deck below"], ["Ctrl + Z  Y", "Undo, redo"]]],
+];
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -196,28 +241,52 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
   /** "above" follows the current deck; a number pins one deck; null shows none. */
   let overlay: "above" | number | null = "above";
   let tool: Tool = { kind: "move" };
+  /** What was last painted, for B to take up again. */
+  let lastOwner: Owner | undefined;
+  /** Whether a drag paints a rectangle or wherever the brush goes; Shift does the other. FP 10.3. */
+  let shape: "box" | "brush" = "box";
+  /** The line both sides are painted about, while mirroring. FP 10.10. */
+  let mirror: MiddleLine | undefined;
   let rotation: Rotation = 0;
   let labels: LabelMode = "names";
   /** Whether library pieces and tiles are drawn. Hidden, they can be neither seen nor picked up. FP 10.4.1. */
   let piecesShown = true;
   /** Whether the next piece placed is mirrored. FP 7.1.2. */
   let flipped = false;
+  let library: "pieces" | "tiles" = "pieces";
+  let pieceSearch = "";
+  let pieceKind: SymbolCategory | "" = "";
+  /** The kind of room last selected or painted, whose pieces the library puts first. */
+  let suits: ComponentGroup | undefined;
+  let recent: string[] = [];
   let tileCategory = "";
   let tileSearch = "";
+  /** Whether the component list leaves out what is finished. */
+  let toDoOnly = false;
+  /** The menu standing open over the deck, kept open while what it shows is redrawn. */
+  let openMenu: string | undefined;
+  /** The deck whose name is being typed over. */
+  let renaming = false;
   let selection: Selection | undefined;
+  let copied: { clip: Clip; deck: number; x: number; y: number } | undefined;
   let view = { x: -2, y: -2, scale: 28 };
-  const undo: FloorPlan[] = [];
-  const redo: FloorPlan[] = [];
+  /** Each change's plan as it was, and the deck it was made on. */
+  const undo: { plan: FloorPlan; deck: number }[] = [];
+  const redo: { plan: FloorPlan; deck: number }[] = [];
+  /** The deck on show when the screen was last drawn, which is the one a change is made on. */
+  let shown = 0;
   let report: Report = check(host.manifest, host.plan);
   let hover: Point | undefined;
+  /** The component pointed at in the list, lit up on the deck. */
+  let lit: string | undefined;
   let fitted = false;
   let folderNote: { name: string; allowed: boolean } | undefined;
 
   // ------------------------------------------------------------------ layout
 
   const left = el("aside", { class: "fp-left", "aria-label": "The ship's components" });
-  const right = el("aside", { class: "fp-right", "aria-label": "Tools, tiles and furniture" });
-  const problems = el("div", { class: "fp-problems", role: "status" });
+  const right = el("aside", { class: "fp-right", "aria-label": "Pieces to place" });
+  const toolBar = el("div", { class: "fp-toolbar", role: "toolbar", "aria-label": "Tools" });
   const deckBar = el("div", { class: "fp-deckbar" });
   const svg = document.createElementNS(SVG_NS, "svg");
   svg.setAttribute("class", "fp-svg");
@@ -230,25 +299,41 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
     fixtures: document.createElementNS(SVG_NS, "g"),
     labels: document.createElementNS(SVG_NS, "g"),
     marks: document.createElementNS(SVG_NS, "g"),
+    lit: document.createElementNS(SVG_NS, "g"),
     selection: document.createElementNS(SVG_NS, "g"),
     preview: document.createElementNS(SVG_NS, "g"),
+    middle: document.createElementNS(SVG_NS, "g"),
   };
   for (const layer of Object.values(layers)) svg.append(layer);
   layers.labels.setAttribute("pointer-events", "none");
   const canvas = el("div", { class: "fp-canvas" });
-  canvas.append(svg);
-  const status = el("div", { class: "fp-status" });
-  const sendPick = el("select", {
-    class: "fp-send",
-    "aria-label": "Move the selected room to another deck",
-    title: "Move the selected room to another deck, into empty space there (Page Up and Page Down for the deck above or below)",
-  }) as HTMLSelectElement;
-  sendPick.addEventListener("change", () => {
-    const v = sendPick.value;
-    if (v !== "") sendRoom(v === "new" ? "new" : Number(v));
+  /** What is selected and what can be done to it, over the deck. FP 10.9.2. */
+  const inspector = el("div", { class: "fp-inspect", role: "group", "aria-label": "What is selected" });
+  /** The size of what is being drawn, by the pointer. */
+  const readout = el("div", { class: "fp-readout", "aria-hidden": "true" });
+  const start = el("div", { class: "fp-start" });
+  const viewTools = el("div", { class: "fp-view" }, [
+    button("−", () => zoom(1 / 1.25), { class: "fp-small", title: "Zoom out", "aria-label": "Zoom out" }),
+    button("Fit", () => fit(), { class: "fp-small", title: "Fit the ship to the window (0)" }),
+    button("+", () => zoom(1.25), { class: "fp-small", title: "Zoom in", "aria-label": "Zoom in" }),
+  ]);
+  canvas.append(svg, start, inspector, viewTools, readout);
+  const statusWhere = el("span", { class: "fp-where" });
+  const statusHint = el("span", { class: "fp-hinting" });
+  const status = el("div", { class: "fp-status" }, [statusWhere, statusHint]);
+  const help = el("dialog", { class: "fp-help", "aria-label": "Keys and shortcuts" }, [
+    el("div", { class: "fp-keys" }, KEYS.map(([title, rows]) =>
+      el("section", {}, [el("h3", { class: "fp-group" }, [title]), el("dl", {}, rows.flatMap(([keys, what]) => [el("dt", {}, [keys]), el("dd", {}, [what])]))]),
+    )),
+    button("Close", () => help.close(), { class: "fp-small" }),
+  ]);
+  help.addEventListener("click", (event) => event.target === help && help.close());
+  const main = el("section", { class: "fp-main", "aria-label": "Decks" }, [deckBar, canvas, status]);
+  root.replaceChildren(el("div", { class: "fp" }, [toolBar, left, main, right]), help);
+  // A menu closes when something else is clicked.
+  root.addEventListener("pointerdown", (event) => {
+    for (const menu of root.querySelectorAll<HTMLDetailsElement>("details.fp-menu[open]")) if (!menu.contains(event.target as Node)) menu.open = false;
   });
-  const main = el("section", { class: "fp-main", "aria-label": "Decks" }, [problems, deckBar, canvas, status]);
-  root.replaceChildren(el("div", { class: "fp" }, [left, main, right]));
 
   // ----------------------------------------------------------------- helpers
 
@@ -266,7 +351,7 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
 
   function commit(next: FloorPlan, keep?: Selection): void {
     if (next === plan()) return;
-    undo.push(plan());
+    undo.push({ plan: plan(), deck: shown });
     if (undo.length > HISTORY) undo.shift();
     redo.length = 0;
     selection = keep;
@@ -274,23 +359,18 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
     draw();
   }
 
-  function undoOnce(): void {
-    const last = undo.pop();
+  /** Go back or forward one change, to the deck it was made on. */
+  function step(from: typeof undo, to: typeof undo): void {
+    const last = from.pop();
     if (last === undefined) return;
-    redo.push(plan());
+    to.push({ plan: plan(), deck: last.deck });
     selection = undefined;
-    host.setPlan(last);
+    deck = last.deck;
+    host.setPlan(last.plan);
     draw();
   }
-
-  function redoOnce(): void {
-    const next = redo.pop();
-    if (next === undefined) return;
-    undo.push(plan());
-    selection = undefined;
-    host.setPlan(next);
-    draw();
-  }
+  const undoOnce = () => step(undo, redo);
+  const redoOnce = () => step(redo, undo);
 
   /** The colour a brush paints, for the stroke preview. */
   function floorColour(owner: Owner | undefined): string {
@@ -301,12 +381,176 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
   function selectTool(next: Tool): void {
     tool = next;
     if (next.kind !== "move") selection = undefined;
+    if (next.kind === "paint") {
+      lastOwner = next.owner;
+      suits = components().find((c) => c.key === baseKey(next.owner))?.group ?? suits;
+    }
+    if (next.kind === "tile") library = "tiles";
+    drawTools();
     drawLeft();
     drawRight();
+    drawStart();
     drawSelection();
     drawPreview();
+    drawStatus();
     canvas.dataset["tool"] = next.kind;
     if (next.kind === "tile" && inFolder(next.id)) void readFolderImage(next.id).then(drawPreview);
+  }
+
+  /** How many rooms a component has, which a copy of one is numbered by. */
+  const roomsOf = (key: string) => components().find((c) => c.key === key)?.rooms ?? 1;
+  const nameOf = (owner: Owner) => (owner === CORRIDOR ? "Corridor" : looksFor(components(), plan())(owner).label);
+
+  /** Take up a component's brush: its next room not yet drawn, where it has several. */
+  function brushFor(component: Component): void {
+    selectTool({ kind: "paint", owner: component.rooms > 1 ? nextRoom(component, report.tallies.find((t) => t.key === component.key)) : component.key });
+  }
+
+  /** Go to a deck, keeping the tool in hand. */
+  function showDeck(at: number): void {
+    if (at < 0 || at >= plan().decks.length || at === deck) return;
+    deck = at;
+    selection = undefined;
+    draw();
+  }
+
+  /** Bring part of the deck into view, if it is not there already. */
+  function bring(box: { x: number; y: number; w: number; h: number } | undefined): void {
+    if (box === undefined) return;
+    const [w, h] = [canvas.clientWidth / view.scale, canvas.clientHeight / view.scale];
+    if (box.x >= view.x && box.y >= view.y && box.x + box.w <= view.x + w && box.y + box.h <= view.y + h) return;
+    view = { ...view, x: box.x + box.w / 2 - w / 2, y: box.y + box.h / 2 - h / 2 };
+    placeViewBox();
+  }
+
+  /** The last component gone to and which of its rooms, so asking again goes to the next. */
+  let found: { key: string; at: number } | undefined;
+
+  /** Go to where a component is and select it, on whichever deck; asked again, its next room. FP 10.2. */
+  function locate(key: string): void {
+    const rooms = plan().decks.flatMap((d, at) => regions(d).filter((region) => baseKey(region.owner) === key).map((region) => ({ at, region })));
+    if (rooms.length === 0) return;
+    found = { key, at: found?.key === key ? (found.at + 1) % rooms.length : 0 };
+    const { at, region } = rooms[found.at]!;
+    deck = at;
+    tool = { kind: "move" };
+    selection = { type: "group", room: region.owner, ...withShown(roomGroup(plan(), deck, region)) };
+    suits = components().find((c) => c.key === key)?.group ?? suits;
+    draw();
+    bring(groupBox(plan(), selection));
+  }
+
+  /** Light a component up on the deck, and the tabs of the decks it is on. */
+  function light(key: string | undefined): void {
+    lit = key;
+    const cells = Object.entries(plan().decks[deck]?.cells ?? {}).filter(([, owner]) => key !== undefined && baseKey(owner) === key).map(([at]) => parseCell(at));
+    layers.lit.innerHTML = cells.length === 0 ? "" : `<path d="${cellsPath(cells)}" fill="${SCREEN.fixture}" fill-opacity="0.35" pointer-events="none"/>`;
+    for (const [at, tab] of deckBar.querySelectorAll(".fp-tab[data-deck]").entries()) {
+      tab.classList.toggle("lit", key !== undefined && Object.values(plan().decks[at]?.cells ?? {}).some((owner) => baseKey(owner) === key));
+    }
+  }
+
+  // ----------------------------------------------------------------- the tools
+
+  function drawTools(): void {
+    const item = (name: IconName, label: string, key: string, title: string, on: boolean, act: () => void, off = false) => {
+      const node = button("", act, { class: `fp-tool${on ? " on" : ""}`, title: `${title}${key === "" ? "" : ` (${key})`}`, "aria-pressed": String(on), ...(off ? { disabled: "" } : {}) });
+      node.append(icon(name), el("span", {}, [label]));
+      return node;
+    };
+    const edge = (kind: EdgeKind, label: string, key: string, title: string) =>
+      item(kind, label, key, title, tool.kind === "edge" && tool.edge === kind, () => selectTool({ kind: "edge", edge: kind }));
+    const access = (name: IconName, label: string, key: string, title: string, kind: AccessKind, symbol?: string) =>
+      item(
+        name,
+        label,
+        key,
+        title,
+        tool.kind === "access" && tool.access === kind && (tool.symbol ?? ACCESS_SYMBOLS[kind]) === (symbol ?? ACCESS_SYMBOLS[kind]),
+        () => selectTool({ kind: "access", access: kind, ...(symbol === undefined ? {} : { symbol }) }),
+      );
+    const set = (...items: HTMLElement[]) => el("div", { class: "fp-toolset" }, items);
+    toolBar.replaceChildren(
+      set(
+        item("move", "Select", "V", "Select and move rooms, pieces, doors and tiles", tool.kind === "move", () => selectTool({ kind: "move" })),
+        item("room", "Room", "B", "Paint a room: the last one again, or the first still to place. Pick another on the left.", tool.kind === "paint", paintAgain),
+        item("corridor", "Corridor", "C", "Paint corridor and access space, which belongs to no component", tool.kind === "corridor", () => selectTool({ kind: "corridor" })),
+        item("erase", "Erase", "E", "Clear the deck: a box takes the pieces in it too, a brush only the floor", tool.kind === "erase", () => selectTool({ kind: "erase" })),
+      ),
+      set(
+        edge("door", "Door", "D", "Click a wall for a door; drag along it for a wider one"),
+        edge("iris", "Iris", "I", "Click a wall for an iris valve in it"),
+        edge("open", "Opening", "O", "Take the wall out between two rooms: click for a square of it, drag along it for more"),
+        edge("wall", "Wall", "W", "Put a wall in, to split a room: click for a square of it, drag along the line for more"),
+      ),
+      set(
+        access("lift", "Lift", "L", "A lift joins every deck with one on the same square", "lift"),
+        access("irisFloor", "Floor iris", "", "An iris valve in the floor, to the deck below", "hatch", "iris-floor"),
+        access("irisCeiling", "Ceiling iris", "", "An iris valve in the ceiling, to the deck above", "hatch", "iris-ceiling"),
+        access("hatch", "Hatch", "H", "A hatch and ladder, up and down, joins decks where they line up", "hatch", "sheet-hatch-updown"),
+        access("stairs", "Stairs", "S", "Stairs join decks where they line up", "stairs"),
+      ),
+      set(
+        item(shape, shape === "box" ? "Boxes" : "Brush", "X", shape === "box" ? "A drag paints a rectangle; Shift for a brush. Click to paint with a brush." : "A drag paints wherever it goes; Shift for a rectangle. Click to paint in boxes.", false, swapShape),
+        item("mirror", "Mirror", "M", "Paint both sides of the ship at once, doors and pieces too", mirror !== undefined, toggleMirror),
+      ),
+      set(
+        item("undo", "Undo", "Ctrl+Z", "Undo", false, undoOnce, undo.length === 0),
+        item("redo", "Redo", "Ctrl+Y", "Redo", false, redoOnce, redo.length === 0),
+        item("help", "Keys", "?", "Every key and shortcut", false, () => help.showModal()),
+      ),
+    );
+  }
+
+  /** The room last painted, or the first component still wanting squares. */
+  function paintAgain(): void {
+    const last = lastOwner === undefined ? undefined : components().find((c) => c.key === baseKey(lastOwner!));
+    if (last !== undefined && lastOwner !== undefined) {
+      const tally = report.tallies.find((t) => t.key === last.key);
+      const n = instanceOf(lastOwner);
+      if (n !== undefined && (tally?.instances?.[n] ?? 0) >= squaresPerRoom(last)) brushFor(last);
+      else selectTool({ kind: "paint", owner: lastOwner });
+      return;
+    }
+    const wanting = numbered(components()).map(({ component }) => component).find((c) => report.tallies.some((t) => t.key === c.key && t.required && t.placed < t.target));
+    const next = wanting ?? components()[0];
+    if (next !== undefined) brushFor(next);
+  }
+
+  function swapShape(): void {
+    shape = shape === "box" ? "brush" : "box";
+    drawTools();
+    drawStatus();
+  }
+
+  /** The middle line runs the way the ship points, where the plan is most nearly the same both sides. */
+  function toggleMirror(): void {
+    if (mirror !== undefined) mirror = undefined;
+    else {
+      const across = heading(plan())[0] !== 0 ? "y" : "x";
+      const seen = visibleArea();
+      mirror = middleLine(plan(), across) ?? { across, at: Math.round(across === "x" ? (seen.minX + seen.maxX) / 2 : (seen.minY + seen.maxY) / 2) };
+    }
+    drawTools();
+    drawMiddle();
+    drawStatus();
+  }
+
+  /** The middle line, and the grip at its end that moves it. */
+  function drawMiddle(): void {
+    if (mirror === undefined) {
+      layers.middle.innerHTML = "";
+      return;
+    }
+    const { across, at: where } = mirror;
+    const px = 1 / view.scale;
+    const [w, h] = [canvas.clientWidth * px, canvas.clientHeight * px];
+    const [gx, gy] = across === "x" ? [where, view.y + h - 18 * px] : [view.x + 18 * px, where];
+    const lineAt = across === "x" ? `M${where} ${view.y}V${view.y + h}` : `M${view.x} ${where}H${view.x + w}`;
+    const arrows = across === "x" ? "M-3 -4L-7 0L-3 4M3 -4L7 0L3 4" : "M-4 -3L0 -7L4 -3M-4 3L0 7L4 3";
+    layers.middle.innerHTML =
+      `<path d="${lineAt}" stroke="${SCREEN.fixture}" stroke-opacity="0.8" stroke-width="${1.5 * px}" stroke-dasharray="${8 * px} ${5 * px}" pointer-events="none"/>` +
+      `<g class="fp-grip fp-grip-${across}" transform="translate(${gx} ${gy}) scale(${px})"><title>Drag to move the middle line; double-click to turn it</title><circle r="11" fill="#3a3015" stroke="${SCREEN.fixture}" stroke-width="1.5"/><path d="${arrows}" fill="none" stroke="${SCREEN.fixture}" stroke-width="1.6"/></g>`;
   }
 
   // ------------------------------------------------------- the left: components
@@ -342,13 +586,10 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
 
   function componentRow(component: Component, number: number, tally: Tally): HTMLElement {
     const several = component.rooms > 1;
-    const chosen = tool.kind === "paint" && (tool.owner === component.key || tool.owner.startsWith(`${component.key}#`));
-    const row = el("div", { class: `fp-row fp-${tally.status}${chosen ? " on" : ""}` });
-    const pick = button(
-      "",
-      () => selectTool({ kind: "paint", owner: several ? nextRoom(component, tally) : component.key }),
-      { class: "fp-pick", title: `${number}. ${component.label}. Pick to paint its squares.` },
-    );
+    const chosen = tool.kind === "paint" && baseKey(tool.owner) === component.key;
+    const picked = selection?.type === "group" && selection.room !== undefined && baseKey(selection.room) === component.key;
+    const row = el("div", { class: `fp-row fp-${tally.status}${chosen ? " on" : ""}${picked ? " picked" : ""}`, "data-key": component.key });
+    const pick = button("", () => brushFor(component), { class: "fp-pick", title: `${number}. ${component.label}. Pick to paint its squares.` });
     pick.append(
       el("span", { class: "fp-number" }, [String(number)]),
       el("span", { class: "fp-swatch", style: `background:${SCREEN.floor[component.group]}` }),
@@ -359,18 +600,36 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
           : `${formatSquares(tally.placed)} / ${tally.target}${tally.required ? "" : " opt"}`,
       ]),
     );
-    row.append(pick);
+    const find = button("", () => locate(component.key), {
+      class: "fp-find",
+      title: several ? "Go to it on the deck; again for the next one" : "Go to it on the deck",
+      "aria-label": `Find ${shortLabel(component)} on the deck`,
+      ...(tally.placed === 0 ? { disabled: "" } : {}),
+    });
+    find.append(icon("find", 14));
+    row.append(pick, find);
     if (several) row.append(roomChips(component, tally));
     return row;
   }
+
+  /** Whether a component still wants attention, which is what To do lists. */
+  const toDo = (t: Tally) => t.status === "over" || (t.required && t.status !== "met");
+
+  // Pointing at a line lights its rooms up on the deck. FP 10.2.
+  left.addEventListener("pointerover", (event) => {
+    const key = (event.target as HTMLElement).closest<HTMLElement>(".fp-row")?.dataset["key"];
+    if (key !== lit) light(key);
+  });
+  left.addEventListener("pointerleave", () => light(undefined));
 
   function drawLeft(): void {
     const scroll = left.querySelector(".fp-list")?.scrollTop ?? 0;
     const tallies = new Map(report.tallies.map((t) => [t.key, t]));
     const list = el("div", { class: "fp-list" });
     const all = numbered(components()).map(({ component, number }) => ({ c: component, number }));
+    const wanting = all.filter(({ c }) => tallies.has(c.key) && toDo(tallies.get(c.key)!)).length;
     for (const group of GROUP_ORDER) {
-      const members = all.filter(({ c }) => c.group === group);
+      const members = all.filter(({ c }) => c.group === group && (!toDoOnly || (tallies.has(c.key) && toDo(tallies.get(c.key)!))));
       if (members.length === 0) continue;
       list.append(el("h3", { class: "fp-group" }, [GROUP_NAMES[group]]));
       for (const { c, number } of members) {
@@ -378,11 +637,12 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
         if (tally !== undefined) list.append(componentRow(c, number, tally));
       }
     }
+    if (toDoOnly && wanting === 0) list.append(el("p", { class: "fp-hint" }, ["Everything has its squares."]));
     if (report.orphans.length > 0) {
       list.append(el("h3", { class: "fp-group" }, ["No longer in the design"]));
       for (const orphan of report.orphans) {
         list.append(
-          el("div", { class: "fp-row fp-orphaned" }, [
+          el("div", { class: "fp-row fp-orphaned", "data-key": orphan.key }, [
             el("span", { class: "fp-name" }, [orphan.label]),
             el("span", { class: "fp-count" }, [formatSquares(orphan.squares)]),
             button("Clear", () => clearOrphan(orphan.key), { class: "fp-clear", title: "Clear these squares on every deck" }),
@@ -393,13 +653,12 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
     const ship = report.ship;
     const inBand = report.total >= ship.low && report.total <= ship.high;
     left.replaceChildren(
-      el("h2", { class: "fp-heading" }, [host.manifest.shipName]),
-      el("p", { class: "fp-hint" }, ["Pick a component, then paint its squares on the deck."]),
-      el("div", { class: "fp-suggest" }, [
-        button("Suggest a layout", suggest, {
-          title: "Lay every component down as a room along a corridor, to move about from there. Undo puts back what was here.",
-        }),
-        decksBox(),
+      el("div", { class: "fp-lefthead" }, [
+        el("h2", { class: "fp-heading" }, [host.manifest.shipName]),
+        el("div", { class: "fp-seg" }, [
+          button("All", () => showToDo(false), { class: `fp-small${toDoOnly ? "" : " on"}`, title: "Every component" }),
+          button(`To do ${wanting}`, () => showToDo(true), { class: `fp-small${toDoOnly ? " on" : ""}`, title: "Only those short of their squares, or over" }),
+        ]),
       ]),
       list,
       el("div", { class: "fp-totals" }, [
@@ -411,6 +670,34 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
     );
     const restored = left.querySelector(".fp-list");
     if (restored !== null) restored.scrollTop = scroll;
+  }
+
+  function showToDo(only: boolean): void {
+    toDoOnly = only;
+    drawLeft();
+  }
+
+  const nothingDrawn = () => plan().decks.every((d) => Object.keys(d.cells).length === 0) && plan().fixtures.length === 0 && plan().tiles.length === 0;
+
+  /** The button that lays the ship out, and how many decks to use. */
+  const suggestRow = () =>
+    el("div", { class: "fp-suggest" }, [
+      button("Suggest a layout", suggest, {
+        title: "Lay every component down as a room along a corridor, to move about from there. Undo puts back what was here.",
+      }),
+      decksBox(),
+    ]);
+
+  /** What to do first, on a ship with nothing laid out. FP 10.11. */
+  function drawStart(): void {
+    start.hidden = !nothingDrawn() || tool.kind !== "move" || !piecesShown;
+    if (start.hidden) return;
+    start.replaceChildren(
+      el("h2", {}, ["Lay the ship out"]),
+      el("p", {}, ["Start from a layout made for you, every room placed and sized, and move things about from there:"]),
+      suggestRow(),
+      el("p", {}, ["Or draw your own: pick a component on the left and drag its room out on the grid. The size shows as you go."]),
+    );
   }
 
   /** A first layout from the manifest, in place of whatever is drawn. FP 7.9. */
@@ -438,9 +725,9 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
   }
 
   function suggest(): void {
-    const drawn = plan().decks.some((d) => Object.keys(d.cells).length > 0) || plan().fixtures.length > 0 || plan().tiles.length > 0;
-    if (drawn && !confirm("Replace this plan with a suggested layout? Undo will bring it back.")) return;
+    if (!nothingDrawn() && !confirm("Replace this plan with a suggested layout? Undo will bring it back.")) return;
     deck = 0;
+    openMenu = undefined;
     commit(suggestLayout(host.manifest, plan().remembered, layoutDecks ?? suggestedDecks(host.manifest)));
     fit();
   }
@@ -458,95 +745,99 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
 
   // ------------------------------------------------- the right: tools, tiles, furniture
 
-  function toolButton(label: string, next: Tool, title: string, active: boolean): HTMLButtonElement {
-    return button(label, () => selectTool(next), { class: `fp-tool${active ? " on" : ""}`, title });
-  }
-
+  /** What the library was last drawn from. It is the slowest panel to build and most changes leave it alone. */
+  let rightFrom = "";
   function drawRight(): void {
+    const folder = loadedFolder();
+    const from = JSON.stringify([
+      library, tool.kind === "symbol" || tool.kind === "tile" ? tool.id : "", pieceSearch, pieceKind, suits, recent,
+      tileCategory, tileSearch, folder?.name, folder?.tiles, folderNote, folderTiles().length,
+    ]);
+    if (from === rightFrom) return;
+    rightFrom = from;
     const scroll = right.querySelector(".fp-browse")?.scrollTop ?? 0;
-    const isAccess = (access: AccessKind, symbol?: string) =>
-      tool.kind === "access" && tool.access === access && (tool.symbol ?? ACCESS_SYMBOLS[access]) === (symbol ?? ACCESS_SYMBOLS[access]);
-    const tools = el("div", { class: "fp-tools" }, [
-      el("div", { class: "fp-toolrow" }, [
-        toolButton("Move", { kind: "move" }, "Select and drag tiles, fittings, doors and rooms; Shift+drag picks up everything in a box, Ctrl+click adds to the selection or takes out. R turns, Delete removes, the arrow keys nudge.", tool.kind === "move"),
-        toolButton("Corridor", { kind: "corridor" }, "Paint corridor and access space, which belongs to no component", tool.kind === "corridor"),
-        toolButton("Erase", { kind: "erase" }, "Clear squares; Shift+drag clears a box, pieces and all", tool.kind === "erase"),
-      ]),
-      el("div", { class: "fp-toolrow" }, [
-        button("Undo", undoOnce, { class: "fp-tool", title: "Undo (Ctrl+Z)", ...(undo.length === 0 ? { disabled: "" } : {}) }),
-        button("Redo", redoOnce, { class: "fp-tool", title: "Redo (Ctrl+Y)", ...(redo.length === 0 ? { disabled: "" } : {}) }),
-      ]),
-      el("h3", { class: "fp-group" }, ["In walls"]),
-      el("div", { class: "fp-toolrow" }, [
-        toolButton("Door", { kind: "edge", edge: "door" }, "Click a wall for a door; drag along it for a wider one. Doors on neighbouring squares stay separate.", tool.kind === "edge" && tool.edge === "door"),
-        toolButton("Iris valve", { kind: "edge", edge: "iris" }, "Click a wall for an iris valve in it", tool.kind === "edge" && tool.edge === "iris"),
-        toolButton("Open", { kind: "edge", edge: "open" }, "Take the wall out between two rooms: click for a square of it, drag along it for more", tool.kind === "edge" && tool.edge === "open"),
-        toolButton("Wall", { kind: "edge", edge: "wall" }, "Put a wall in, to split a room: click for a square of it, drag along the line for more", tool.kind === "edge" && tool.edge === "wall"),
-      ]),
-      el("h3", { class: "fp-group" }, ["Between decks"]),
-      el("div", { class: "fp-toolrow" }, [
-        toolButton("Lift", { kind: "access", access: "lift" }, "A lift joins every deck with one on the same square", isAccess("lift")),
-        toolButton("Iris, floor", { kind: "access", access: "hatch", symbol: "iris-floor" }, "An iris valve in the floor, to the deck below", isAccess("hatch", "iris-floor")),
-        toolButton("Iris, ceiling", { kind: "access", access: "hatch", symbol: "iris-ceiling" }, "An iris valve in the ceiling, to the deck above", isAccess("hatch", "iris-ceiling")),
-        toolButton("Hatch", { kind: "access", access: "hatch", symbol: "sheet-hatch-updown" }, "A hatch and ladder, up and down, joins decks where they line up", isAccess("hatch", "sheet-hatch-updown")),
-        toolButton("Stairs", { kind: "access", access: "stairs" }, "Stairs join decks where they line up", isAccess("stairs")),
-      ]),
-      el("h3", { class: "fp-group" }, ["Turn and flip"]),
-      el("div", { class: "fp-toolrow" }, [
-        button("Turn", turn, { class: "fp-tool", title: "Turn the selected piece, or the next one placed, a quarter (R)" }),
-        button("Flip", flip, { class: `fp-tool${flipped && tool.kind !== "move" ? " on" : ""}`, title: "Mirror the selected piece, or the next one placed (F)" }),
-      ]),
-      el("h3", { class: "fp-group" }, ["Room labels"]),
-      el("div", { class: "fp-toolrow fp-seg" }, [
-        button("Names", () => setLabels("names"), { class: `fp-tool${labels === "names" ? " on" : ""}`, title: "Label rooms by name while designing" }),
-        button("Numbers", () => setLabels("numbers"), { class: `fp-tool${labels === "numbers" ? " on" : ""}`, title: "Number rooms, as a finished plan is, with a key on export" }),
-        button("Off", () => setLabels("off"), { class: `fp-tool${labels === "off" ? " on" : ""}`, title: "No room labels, on screen, in exports or in print" }),
-      ]),
-      el("h3", { class: "fp-group" }, ["Pieces"]),
-      el("div", { class: "fp-toolrow fp-seg" }, [
-        button("Show", () => setPieces(true), { class: `fp-tool${piecesShown ? " on" : ""}`, title: "Draw the furniture, fittings and tiles" }),
-        button("Hide", () => setPieces(false), { class: `fp-tool${piecesShown ? "" : " on"}`, title: "Leave out the furniture, fittings and tiles, on screen, in exports and in print; doors, walls and lifts stay" }),
+    const focused = right.contains(document.activeElement) && document.activeElement instanceof HTMLInputElement ? document.activeElement.selectionStart : undefined;
+    const browse = el("div", { class: "fp-browse" });
+    const head = el("div", { class: "fp-libhead" }, [
+      el("div", { class: "fp-seg" }, [
+        button("Pieces", () => showLibrary("pieces"), { class: `fp-small${library === "pieces" ? " on" : ""}`, title: "Furniture, fittings, turrets and rooms" }),
+        button("Geomorph tiles", () => showLibrary("tiles"), { class: `fp-small${library === "tiles" ? " on" : ""}`, title: "Whole tiles from your own copy of the geomorph archive" }),
       ]),
     ]);
-    const browse = el("div", { class: "fp-browse" });
-    fillLibrary(browse);
-    fillTiles(browse);
-    right.replaceChildren(tools, browse);
+    if (library === "pieces") fillLibrary(head, browse);
+    else fillTiles(head, browse);
+    right.replaceChildren(head, browse);
     browse.scrollTop = scroll;
+    // Typing in the search goes on where it was.
+    if (focused !== undefined) {
+      const search = right.querySelector<HTMLInputElement>("input[type=search]");
+      search?.focus();
+      if (focused !== null) search?.setSelectionRange(focused, focused);
+    }
+  }
+
+  function showLibrary(which: typeof library): void {
+    library = which;
+    drawRight();
   }
 
   function setPieces(show: boolean): void {
     piecesShown = show;
-    if (!show && (selection?.type === "tile" || selection?.type === "group" || (selection?.type === "fixture" && plan().fixtures[selection.index]?.kind === "symbol"))) {
-      selection = undefined;
-    }
-    drawRight();
-    drawCanvas();
+    if (!show) selection = undefined;
+    draw();
   }
 
   function setLabels(mode: LabelMode): void {
     labels = mode;
-    drawRight();
+    drawDeckBar();
     drawCanvas();
   }
 
-  /** The library: furniture, fittings and the few geomorph pieces most ships want, in one list. FP 7.7. */
-  function fillLibrary(into: HTMLElement): void {
+  function pieceItem(symbol: (typeof SYMBOLS)[number]): HTMLElement {
+    const chosen = tool.kind === "symbol" && tool.id === symbol.id;
+    const item = button("", () => selectTool({ kind: "symbol", id: symbol.id }), {
+      class: `fp-symbol${chosen ? " on" : ""}`,
+      title: `${symbol.name}, ${symbol.squares[0]} by ${symbol.squares[1]} squares`,
+    });
+    item.append(el("img", { src: symbolHref(symbol.file), alt: "", loading: "lazy" }), el("span", {}, [symbol.name]));
+    return item;
+  }
+
+  /**
+   * The library: furniture, fittings and the few geomorph pieces most ships
+   * want. A search looks through all of it; otherwise the kinds that suit the
+   * room in hand come first. FP 7.7.
+   */
+  function fillLibrary(head: HTMLElement, into: HTMLElement): void {
     const categories = (Object.keys(CATEGORY_LABELS) as SymbolCategory[]).filter((c) => SYMBOLS.some((s) => s.category === c));
-    for (const category of categories) {
-      into.append(el("h3", { class: "fp-group" }, [CATEGORY_LABELS[category]]));
-      const grid = el("div", { class: "fp-symbols" });
-      for (const symbol of SYMBOLS.filter((s) => s.category === category)) {
-        const chosen = tool.kind === "symbol" && tool.id === symbol.id;
-        const item = button("", () => selectTool({ kind: "symbol", id: symbol.id }), {
-          class: `fp-symbol${chosen ? " on" : ""}`,
-          title: `${symbol.name}, ${symbol.squares[0]} by ${symbol.squares[1]} squares`,
-        });
-        item.append(el("img", { src: symbolHref(symbol.file), alt: "", loading: "lazy" }), el("span", {}, [symbol.name]));
-        grid.append(item);
-      }
-      into.append(grid);
-    }
+    const search = el("input", { type: "search", placeholder: "Search pieces", value: pieceSearch, "aria-label": "Search pieces" });
+    search.addEventListener("input", () => {
+      pieceSearch = search.value;
+      drawRight();
+    });
+    const pick = el("select", { "aria-label": "Kind of piece" });
+    pick.append(new Option("Every kind", ""));
+    for (const c of categories) pick.append(new Option(CATEGORY_LABELS[c], c));
+    pick.value = pieceKind;
+    pick.addEventListener("change", () => {
+      pieceKind = pick.value as SymbolCategory | "";
+      drawRight();
+      right.querySelector(".fp-browse")!.scrollTop = 0;
+    });
+    head.append(el("div", { class: "fp-tilefilter" }, [search, pick]));
+
+    const words = pieceSearch.toLowerCase().split(/\s+/).filter((w) => w !== "");
+    const found = SYMBOLS.filter(
+      (s) => (pieceKind === "" || s.category === pieceKind) && words.every((w) => ` ${s.name} ${CATEGORY_LABELS[s.category]}`.toLowerCase().includes(` ${w}`)),
+    );
+    const section = (title: string, items: readonly (typeof SYMBOLS)[number][]) => {
+      if (items.length > 0) into.append(el("h3", { class: "fp-group" }, [title]), el("div", { class: "fp-symbols" }, items.map(pieceItem)));
+    };
+    if (words.length === 0 && pieceKind === "") section("Last used", recent.map(symbolById).filter((s) => s !== undefined));
+    const first = suits === undefined ? [] : SUITS[suits];
+    const order = [...first, ...categories.filter((c) => !first.includes(c))];
+    for (const category of order) section(CATEGORY_LABELS[category], found.filter((s) => s.category === category));
+    if (found.length === 0) into.append(el("p", { class: "fp-hint" }, ["No pieces match."]));
     into.append(credit("Robert Pearce's Traveller Starship Symbols and Adventure Class Geomorphs"));
   }
 
@@ -571,8 +862,7 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
   });
 
   /** Geomorph tiles from the designer's own folder, for larger ships. FP 12. */
-  function fillTiles(into: HTMLElement): void {
-    into.append(el("h3", { class: "fp-group" }, ["Geomorph folder"]));
+  function fillTiles(head: HTMLElement, into: HTMLElement): void {
     const folder = loadedFolder();
     const source = el("div", { class: "fp-source" });
     if (folder !== undefined) {
@@ -591,7 +881,7 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
     } else {
       source.append(el("span", {}, ["Loading a geomorph folder needs Edge or Chrome."]));
     }
-    into.append(source);
+    head.append(source);
 
     const all = folderTiles();
     if (all.length === 0) return;
@@ -606,13 +896,9 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
     const search = el("input", { class: "fp-tilesearch", type: "search", placeholder: "Search all tiles", value: tileSearch, "aria-label": "Search tiles" });
     search.addEventListener("input", () => {
       tileSearch = search.value;
-      const at = search.selectionStart;
       drawRight();
-      const again = right.querySelector<HTMLInputElement>(".fp-tilesearch");
-      again?.focus();
-      if (at !== null) again?.setSelectionRange(at, at);
     });
-    into.append(el("div", { class: "fp-tilefilter" }, [pick, search]));
+    head.append(el("div", { class: "fp-tilefilter" }, [search, pick]));
 
     const words = tileSearch.toLowerCase().split(/\s+/).filter((w) => w !== "");
     const matches = all.filter((t) =>
@@ -666,119 +952,178 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
     }
   }
 
-  // ---------------------------------------------------------------- problems
+  // ------------------------------------------------------- the decks and menus
 
-  function drawProblems(): void {
-    const list = report.problems;
-    if (list.length === 0) {
-      problems.replaceChildren(
-        el("p", { class: "fp-ok" }, [
-          report.total === 0 ? "Lay geomorph tiles from the right, then pick components on the left and paint their squares." : "Every component has its squares.",
-        ]),
-      );
-      return;
-    }
-    const items = list.map((p) =>
-      el("li", { class: `fp-problem fp-${p.severity}` }, [p.message, el("span", { class: "fp-clause" }, [` FP ${p.clause}`])]),
-    );
-    problems.replaceChildren(el("ul", {}, items));
+  /** A menu over the deck, which stays open while what is in it is used. */
+  function menu(name: string, label: (Node | string)[], items: HTMLElement[], cls = ""): HTMLElement {
+    const node = el("details", { class: `fp-menu ${cls}`, ...(openMenu === name ? { open: "" } : {}) }, [
+      el("summary", {}, label),
+      el("div", { class: "fp-menubody" }, items),
+    ]);
+    node.addEventListener("toggle", () => {
+      if (!node.isConnected) return;
+      if (node.open) {
+        for (const other of deckBar.querySelectorAll<HTMLDetailsElement>("details[open]")) if (other !== node) other.open = false;
+        openMenu = name;
+      } else if (openMenu === name) openMenu = undefined;
+    });
+    return node;
   }
 
-  // ------------------------------------------------------------------- decks
+  const switches = (label: string, choices: readonly (readonly [string, boolean, () => void, string])[]) =>
+    el("div", { class: "fp-field" }, [
+      el("span", {}, [label]),
+      el("div", { class: "fp-seg" }, choices.map(([name, on, act, title]) => button(name, act, { class: `fp-small${on ? " on" : ""}`, title, "aria-pressed": String(on) }))),
+    ]);
+
+  /** Take a problem's reader to what it is about. FP 10.5. */
+  function goTo(p: PlanProblem): void {
+    openMenu = undefined;
+    if (p.deck !== undefined) {
+      if (p.deck !== deck) showDeck(p.deck);
+      else drawDeckBar();
+      fit();
+      return;
+    }
+    if (p.component === undefined) return;
+    const placed = plan().decks.some((d) => Object.values(d.cells).some((o) => baseKey(o) === p.component));
+    if (placed) locate(p.component);
+    else {
+      const component = components().find((c) => c.key === p.component);
+      if (component !== undefined) brushFor(component);
+      drawDeckBar();
+    }
+  }
+
+  /** What `check` has to say, behind one button that says how much there is of it. */
+  function checksMenu(): HTMLElement {
+    const list = report.problems;
+    if (nothingDrawn()) return el("span", {});
+    if (list.length === 0) return el("span", { class: "fp-allgood" }, ["✓ Every component has its squares"]);
+    const serious = list.some((p) => p.severity === "warning");
+    return menu(
+      "checks",
+      [`${list.length} to check`],
+      [
+        el("ul", { class: "fp-problems" }, list.map((p) => {
+          const goes = p.component !== undefined || p.deck !== undefined;
+          return el("li", { class: `fp-problem fp-${p.severity}` }, [goes ? button(p.message, () => goTo(p), { class: "fp-goto", title: "Go to it" }) : p.message]);
+        })),
+      ],
+      serious ? "fp-checks fp-serious" : "fp-checks",
+    );
+  }
+
+  function rename(): void {
+    renaming = true;
+    openMenu = undefined;
+    drawDeckBar();
+    const box = deckBar.querySelector<HTMLInputElement>(".fp-deckname");
+    box?.focus();
+    box?.select();
+  }
 
   function drawDeckBar(): void {
+    const decks = plan().decks;
     const tabs = el("div", { class: "fp-tabs", role: "tablist" });
-    for (const [at, d] of plan().decks.entries()) {
+    for (const [at, d] of decks.entries()) {
+      if (renaming && at === deck) {
+        const name = el("input", { class: "fp-deckname", type: "text", value: d.name, "aria-label": "Deck name" });
+        const done = (keep: boolean) => {
+          if (!renaming) return;
+          renaming = false;
+          const next = name.value.trim() || `Deck ${at + 1}`;
+          if (keep && next !== d.name) commit(renameDeck(plan(), at, next));
+          else drawDeckBar();
+        };
+        name.addEventListener("blur", () => done(true));
+        name.addEventListener("keydown", (event) => {
+          if (event.key === "Enter") done(true);
+          else if (event.key === "Escape") done(false);
+        });
+        tabs.append(name);
+        continue;
+      }
       const cut = report.cutOff.includes(at);
-      tabs.append(
-        button(
-          d.name,
-          () => {
-            deck = at;
-            selection = undefined;
-            draw();
-          },
-          {
-            class: `fp-tab${at === deck ? " on" : ""}${cut ? " fp-cut" : ""}`,
-            role: "tab",
-            "aria-selected": String(at === deck),
-            title: cut ? "No way to the rest of the ship" : undefined,
-          },
-        ),
-      );
+      const tab = el("button", {
+        type: "button",
+        class: `fp-tab${at === deck ? " on" : ""}${cut ? " fp-cut" : ""}`,
+        role: "tab",
+        "data-deck": String(at),
+        "aria-selected": String(at === deck),
+        title: `${cut ? "No way to the rest of the ship. " : ""}Double-click to rename; [ and ] go up and down the decks`,
+      }, [d.name]);
+      tab.addEventListener("click", (event) => {
+        showDeck(at);
+        if (event.detail === 2) rename();
+      });
+      tabs.append(tab);
     }
     tabs.append(
-      button("+ Deck", () => {
+      button("+", () => {
         const next = addDeck(plan());
         deck = next.decks.length - 1;
         commit(next);
-      }, { class: "fp-tab fp-add", title: "Add a deck below the others" }),
+      }, { class: "fp-tab fp-add", title: "Add a deck below the others", "aria-label": "Add a deck" }),
     );
 
-    const name = el("input", { class: "fp-deckname", type: "text", value: plan().decks[deck]?.name ?? "", "aria-label": "Deck name" });
-    name.addEventListener("change", () => commit(renameDeck(plan(), deck, name.value.trim() || `Deck ${deck + 1}`)));
-
-    const overlayPick = el("select", { class: "fp-overlay", "aria-label": "Overlay", title: "Show another deck faintly underneath, to line them up" });
-    overlayPick.append(new Option("No overlay", "none"), new Option("Deck above", "above"));
-    for (const [at, d] of plan().decks.entries()) if (at !== deck) overlayPick.append(new Option(`Over ${d.name}`, String(at)));
-    overlayPick.value = overlay === null ? "none" : overlay === "above" ? "above" : String(overlay);
-    overlayPick.addEventListener("change", () => {
-      const v = overlayPick.value;
-      overlay = v === "none" ? null : v === "above" ? "above" : Number(v);
-      drawCanvas();
-    });
-
-    // The selected room, sent to another deck. FP 4.3.3.
-    sendPick.replaceChildren(new Option("Room to deck…", ""));
-    for (const [at, d] of plan().decks.entries()) if (at !== deck) sendPick.append(new Option(`To ${d.name}`, String(at)));
-    sendPick.append(new Option("To a new deck", "new"));
-    sendPick.value = "";
-    sendPick.disabled = selection?.type !== "region" && selection?.type !== "group";
-
+    const move = (by: -1 | 1) => {
+      const next = moveDeck(plan(), deck, by);
+      deck += by;
+      commit(next);
+    };
     const shift = (dx: number, dy: number, label: string, title: string) =>
       button(label, () => commit(shiftDeck(plan(), deck, dx, dy)), { class: "fp-small", title });
-
-    deckBar.replaceChildren(
-      tabs,
-      el("div", { class: "fp-decktools" }, [
-        name,
-        button("Up", () => {
-          if (deck === 0) return;
-          const next = moveDeck(plan(), deck, -1);
-          deck -= 1;
-          commit(next);
-        }, { class: "fp-small", title: "Move this deck up the order", ...(deck === 0 ? { disabled: "" } : {}) }),
-        button("Down", () => {
-          if (deck >= plan().decks.length - 1) return;
-          const next = moveDeck(plan(), deck, 1);
-          deck += 1;
-          commit(next);
-        }, { class: "fp-small", title: "Move this deck down the order", ...(deck >= plan().decks.length - 1 ? { disabled: "" } : {}) }),
-        el("span", { class: "fp-shift", title: "Move everything on this deck by a square" }, [
+    const deckMenu = menu("deck", ["Deck"], [
+      button("Rename…", rename, { class: "fp-item" }),
+      button("Move up the order", () => move(-1), { class: "fp-item", ...(deck === 0 ? { disabled: "" } : {}) }),
+      button("Move down the order", () => move(1), { class: "fp-item", ...(deck >= decks.length - 1 ? { disabled: "" } : {}) }),
+      button("Delete deck", () => {
+        const d = plan().decks[deck];
+        const used = d !== undefined && (Object.keys(d.cells).length > 0 || plan().tiles.some((t) => t.deck === deck) || plan().fixtures.some((f) => f.deck === deck));
+        if (used && !confirm(`Delete ${d.name} and everything on it? Undo will bring it back.`)) return;
+        const next = removeDeck(plan(), deck);
+        deck = Math.max(0, deck - 1);
+        commit(next);
+      }, { class: "fp-item", ...(decks.length <= 1 ? { disabled: "" } : {}) }),
+      el("div", { class: "fp-field" }, [
+        el("span", {}, ["Shift it all a square"]),
+        el("div", { class: "fp-shift" }, [
           shift(-1, 0, "←", "Shift this deck one square left"),
           shift(0, -1, "↑", "Shift this deck one square up"),
           shift(0, 1, "↓", "Shift this deck one square down"),
           shift(1, 0, "→", "Shift this deck one square right"),
         ]),
-        button("Delete deck", () => {
-          if (plan().decks.length <= 1) return;
-          const d = plan().decks[deck];
-          const used = d !== undefined && (Object.keys(d.cells).length > 0 || plan().tiles.some((t) => t.deck === deck));
-          if (used && !confirm(`Delete ${d.name} and everything on it?`)) return;
-          const next = removeDeck(plan(), deck);
-          deck = Math.max(0, deck - 1);
-          commit(next);
-        }, { class: "fp-small", ...(plan().decks.length <= 1 ? { disabled: "" } : {}) }),
-        overlayPick,
-        sendPick,
-        el("span", { class: "spacer" }),
-        button("−", () => zoom(1 / 1.25), { class: "fp-small", title: "Zoom out" }),
-        button("+", () => zoom(1.25), { class: "fp-small", title: "Zoom in" }),
-        button("Fit", fit, { class: "fp-small", title: "Fit the plan to the window" }),
-        button("SVG", () => void exportSvg(host.manifest, drawn(), deck, labels), { class: "fp-small", title: "Save this deck as an SVG drawing" }),
-        button("PNG", () => void exportPng(host.manifest, drawn(), deck, labels), { class: "fp-small", title: "Save this deck as a PNG image" }),
       ]),
-    );
+      el("div", { class: "fp-field fp-above" }, [el("span", {}, ["Lay the ship out afresh"]), suggestRow()]),
+    ]);
+
+    const overlayPick = el("select", { "aria-label": "Deck shown faintly", title: "Show another deck faintly underneath, to line them up" });
+    overlayPick.append(new Option("None", "none"), new Option("The deck above", "above"));
+    for (const [at, d] of decks.entries()) if (at !== deck) overlayPick.append(new Option(d.name, String(at)));
+    overlayPick.value = overlay === null ? "none" : overlay === "above" || overlay === deck ? "above" : String(overlay);
+    overlayPick.addEventListener("change", () => {
+      const v = overlayPick.value;
+      overlay = v === "none" ? null : v === "above" ? "above" : Number(v);
+      drawCanvas();
+    });
+    const viewMenu = menu("view", ["View"], [
+      switches("Room labels", [
+        ["Names", labels === "names", () => setLabels("names"), "Label rooms by name while designing"],
+        ["Numbers", labels === "numbers", () => setLabels("numbers"), "Number rooms, as a finished plan is, with a key on export"],
+        ["Off", labels === "off", () => setLabels("off"), "No room labels, on screen, in exports or in print"],
+      ]),
+      switches("Pieces", [
+        ["Show", piecesShown, () => setPieces(true), "Draw the furniture, fittings and tiles"],
+        ["Hide", !piecesShown, () => setPieces(false), "Leave out the furniture, fittings and tiles, on screen, in exports and in print; doors, walls and lifts stay"],
+      ]),
+      el("label", { class: "fp-field" }, [el("span", {}, ["Faintly underneath"]), overlayPick]),
+    ]);
+    const exportMenu = menu("export", ["Export"], [
+      button("SVG drawing", () => void exportSvg(host.manifest, drawn(), deck, labels), { class: "fp-item", title: "Save this deck as an SVG drawing" }),
+      button("PNG picture", () => void exportPng(host.manifest, drawn(), deck, labels), { class: "fp-item", title: "Save this deck as a PNG image" }),
+    ]);
+    deckBar.replaceChildren(tabs, el("div", { class: "fp-menus" }, [checksMenu(), deckMenu, viewMenu, exportMenu]));
   }
 
   // ------------------------------------------------------------------ canvas
@@ -799,6 +1144,18 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
     const h = canvas.clientHeight || 600;
     svg.setAttribute("viewBox", `${view.x} ${view.y} ${w / view.scale} ${h / view.scale}`);
     layers.grid.innerHTML = gridMarkup(visibleArea(), SCREEN);
+    if (labelledAt !== view.scale) drawLabels();
+    drawMiddle();
+  }
+
+  /** The size labels were last drawn for. */
+  let labelledAt = 0;
+  /** Names at a size to read at whatever zoom, or as large as their rooms allow: never sprawled over the furniture. FP 8.3. */
+  function drawLabels(): void {
+    const d = plan().decks[deck];
+    if (d === undefined) return;
+    labelledAt = view.scale;
+    layers.labels.innerHTML = labelsMarkup(d, look(), SCREEN, LABEL_PIXELS / view.scale);
   }
 
   let pendingImages = false;
@@ -827,8 +1184,9 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
     layers.tiles.innerHTML = tilesMarkup(drawn(), deck, SCREEN, tileHref);
     layers.walls.innerHTML = wallsMarkup(d, SCREEN, 0.1, "", tiled, openings(plan(), deck));
     layers.fixtures.innerHTML = fixturesMarkup(drawn(), deck, SCREEN, symbolHref);
-    layers.labels.innerHTML = labelsMarkup(d, looks, SCREEN);
+    drawLabels();
     layers.marks.innerHTML = under === undefined ? "" : unmatchedAccessMarkup(plan(), deck, under, SCREEN);
+    if (lit !== undefined) light(lit);
     readMissingTiles();
     drawSelection();
     drawPreview();
@@ -894,19 +1252,13 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
     return { x: best.x, y: best.y, edge: best.edge };
   }
 
-  function fixtureSize(f: Pick<SquareFixture, "kind" | "symbol" | "rotation">): readonly [number, number] {
-    const id = f.symbol ?? (f.kind === "symbol" ? undefined : ACCESS_SYMBOLS[f.kind]);
-    const symbol = symbolById(id);
-    return symbol === undefined ? [1, 1] : footprint(symbol, f.rotation);
-  }
-
   /** The square fixture on this deck under a point, if any, with its index. */
   function fixtureAt(x: number, y: number): number | undefined {
     const fixtures = plan().fixtures;
     for (let i = fixtures.length - 1; i >= 0; i--) {
       const f = fixtures[i]!;
       if (f.deck !== deck || "edge" in f || (!piecesShown && f.kind === "symbol")) continue;
-      const [w, h] = fixtureSize(f);
+      const [w, h] = pieceSize(f);
       if (x >= f.x && x < f.x + w && y >= f.y && y < f.y + h) return i;
     }
     return undefined;
@@ -938,20 +1290,51 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
     return undefined;
   }
 
-  /** What the Move tool would pick up at a point: a fitting, a door, a room, a tile, in that order. */
-  function pickAt(p: Point): Selection | undefined {
-    const fixture = fixtureAt(p.px, p.py);
-    if (fixture !== undefined) return { type: "fixture", index: fixture };
-    const edge = edgeFixtureAt(p);
-    if (edge !== undefined) return { type: "fixture", index: edge };
+  /** Which room each cell of a deck is in, worked out once for each deck as it stands. */
+  const roomMaps = new WeakMap<object, Map<string, Region>>();
+  function roomAt(x: number, y: number): Region | undefined {
     const d = plan().decks[deck];
-    if (d?.cells[cellKey(p.x, p.y)] !== undefined) {
-      const region = regions(d).find((r) => r.squares.some(([x, y]) => x === p.x && y === p.y));
-      if (region !== undefined) return { type: "region", squares: region.squares };
+    if (d === undefined) return undefined;
+    let map = roomMaps.get(d);
+    if (map === undefined) {
+      map = new Map();
+      for (const region of regions(d)) for (const [a, b] of region.squares) map.set(cellKey(a, b), region);
+      roomMaps.set(d, map);
     }
+    return map.get(cellKey(x, y));
+  }
+
+  /** Less anything hidden, so nothing unseen is moved or taken away. FP 10.4.1. */
+  function withShown(group: Group): Group {
+    if (piecesShown) return group;
+    return { squares: group.squares, fixtures: group.fixtures.filter((i) => plan().fixtures[i]?.kind !== "symbol"), tiles: [] };
+  }
+
+  const asRoom = (region: Region): Selection => ({ type: "group", room: region.owner, ...withShown(roomGroup(plan(), deck, region)) });
+
+  /** Everything at a point, topmost first: a fitting, a door, a room, a tile. FP 10.9. */
+  function stackAt(p: Point): Selection[] {
+    const out: Selection[] = [];
+    const fixture = fixtureAt(p.px, p.py);
+    if (fixture !== undefined) out.push({ type: "fixture", index: fixture });
+    const edge = edgeFixtureAt(p);
+    if (edge !== undefined) out.push({ type: "fixture", index: edge });
+    const region = roomAt(p.x, p.y);
+    if (region !== undefined) out.push(asRoom(region));
     const tile = tileAt(p.px, p.py);
-    if (tile !== undefined) return { type: "tile", index: tile };
-    return undefined;
+    if (tile !== undefined) out.push({ type: "tile", index: tile });
+    return out;
+  }
+
+  /** Whether two selections are the same thing. Rooms are the same if they share a square. */
+  function same(a: Selection | undefined, b: Selection | undefined): boolean {
+    if (a === undefined || b === undefined || a.type !== b.type) return false;
+    if (a.type === "group" || b.type === "group") {
+      if (a.type !== "group" || b.type !== "group" || a.room !== b.room || a.squares.length !== b.squares.length) return false;
+      const [x, y] = a.squares[0] ?? [];
+      return b.squares.some(([u, v]) => u === x && v === y);
+    }
+    return a.index === b.index;
   }
 
   /**
@@ -987,7 +1370,7 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
         const len = f.length ?? 1;
         if (f.edge === "n" ? inside(f.x + len / 2, f.y) : inside(f.x, f.y + len / 2)) fixtures.push(i);
       } else {
-        const [w, h] = fixtureSize(f);
+        const [w, h] = pieceSize(f);
         if (inside(f.x + w / 2, f.y + h / 2)) fixtures.push(i);
       }
     }
@@ -1003,7 +1386,6 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
   function asGroup(sel: Selection | undefined): Group {
     if (sel === undefined) return { squares: [], fixtures: [], tiles: [] };
     if (sel.type === "group") return sel;
-    if (sel.type === "region") return { squares: sel.squares, fixtures: [], tiles: [] };
     if (sel.type === "fixture") return { squares: [], fixtures: [sel.index], tiles: [] };
     return { squares: [], fixtures: [], tiles: [sel.index] };
   }
@@ -1016,10 +1398,11 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
     const has = (list: readonly number[], i: number) => list.includes(i);
     const key = ([x, y]: readonly [number, number]) => `${x},${y}`;
     const inside = new Set(group.squares.map(key));
+    // A room is in if its floor is: the door it shares with its neighbour may have come with that.
     const already =
-      (add.squares.length > 0 && add.squares.every((c) => inside.has(key(c)))) ||
-      add.fixtures.some((i) => has(group.fixtures, i)) ||
-      add.tiles.some((i) => has(group.tiles, i));
+      add.squares.length > 0
+        ? add.squares.every((c) => inside.has(key(c)))
+        : add.fixtures.some((i) => has(group.fixtures, i)) || add.tiles.some((i) => has(group.tiles, i));
     const out = new Set(add.squares.map(key));
     const next: Group = already
       ? {
@@ -1050,7 +1433,7 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
   /** The outline of a selection, moved by an offset while it is being dragged. */
   function selectionMarkup(sel: Selection, dx: number, dy: number, colour: string): string {
     const outline = (x: number, y: number, w: number, h: number) =>
-      `<rect x="${x + dx - 0.05}" y="${y + dy - 0.05}" width="${w + 0.1}" height="${h + 0.1}" fill="none" stroke="${colour}" stroke-width="0.08" stroke-dasharray="0.25 0.15"/>`;
+      `<rect x="${x + dx - 0.05}" y="${y + dy - 0.05}" width="${w + 0.1}" height="${h + 0.1}" fill="none" stroke="${colour}" stroke-width="2" vector-effect="non-scaling-stroke" stroke-dasharray="6 4"/>`;
     if (sel.type === "tile") {
       const t = plan().tiles[sel.index];
       if (t === undefined) return "";
@@ -1065,51 +1448,206 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
         const len = f.length ?? 1;
         return f.edge === "n" ? outline(f.x, f.y - 0.2, len, 0.4) : outline(f.x - 0.2, f.y, 0.4, len);
       }
-      const [w, h] = fixtureSize(f);
+      const [w, h] = pieceSize(f);
       const ghost =
         dx === 0 && dy === 0
           ? ""
           : symbolMarkup({ ...f, x: f.x + dx, y: f.y + dy, symbol: f.symbol ?? (f.kind === "symbol" ? undefined : ACCESS_SYMBOLS[f.kind]) }, SCREEN, symbolHref, 0.6);
       return ghost + outline(f.x, f.y, w, h);
     }
-    if (sel.type === "group") {
-      const parts = [
-        ...sel.fixtures.map((index) => selectionMarkup({ type: "fixture", index }, dx, dy, colour)),
-        ...sel.tiles.map((index) => selectionMarkup({ type: "tile", index }, dx, dy, colour)),
-      ];
-      if (sel.squares.length > 0) parts.unshift(selectionMarkup({ type: "region", squares: sel.squares }, dx, dy, colour));
-      return parts.join("");
-    }
+    const still = dx === 0 && dy === 0;
     const moved = sel.squares.map(([x, y]) => [x + dx, y + dy] as const);
-    return `<path d="${cellsPath(moved)}" fill="${SCREEN.fixture}" fill-opacity="${dx === 0 && dy === 0 ? 0.18 : 0.4}"/>`;
+    const floor = moved.length === 0 ? "" : `<path d="${cellsPath(moved)}" fill="${colour}" fill-opacity="${still ? 0.16 : 0.3}"/>${outlineMarkup(moved, colour)}`;
+    // A room's own furniture is not marked piece by piece; its outline says enough.
+    if (sel.room !== undefined && still) return floor;
+    // In a wider selection, only what stands clear of the rooms picked up is marked by itself.
+    const covered = new Set(still ? moved.map(([x, y]) => cellKey(x, y)) : []);
+    const clear = (i: number) => {
+      const f = plan().fixtures[i];
+      if (f === undefined || covered.size === 0) return true;
+      const [w, h] = "edge" in f ? [0, 0] : pieceSize(f);
+      return !covered.has(cellKey(cellOf(f.x + w / 2), cellOf(f.y + h / 2)));
+    };
+    return [
+      floor,
+      ...sel.fixtures.filter(clear).map((index) => selectionMarkup({ type: "fixture", index }, dx, dy, colour)),
+      ...sel.tiles.map((index) => selectionMarkup({ type: "tile", index }, dx, dy, colour)),
+    ].join("");
+  }
+
+  /** A line round cells, as thick on screen at any zoom. */
+  function outlineMarkup(cells: readonly (readonly [number, number])[], colour: string, opacity = 1): string {
+    const round = { name: "", cells: Object.fromEntries(cells.map(([x, y]) => [cellKey(x, y), "it"])) };
+    const d = walls(round)
+      .map((side) => {
+        const e = storedEdge(side);
+        return e.edge === "n" ? `M${e.x} ${e.y}h${CELL}` : `M${e.x} ${e.y}v${CELL}`;
+      })
+      .join("");
+    return `<path d="${d}" fill="none" stroke="${colour}" stroke-opacity="${opacity}" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linecap="square" pointer-events="none"/>`;
   }
 
   function drawSelection(): void {
     layers.selection.innerHTML = selection === undefined ? "" : selectionMarkup(selection, drag?.dx ?? 0, drag?.dy ?? 0, SCREEN.fixture);
-    sendPick.disabled = selection?.type !== "region" && selection?.type !== "group";
+    drawInspector();
   }
 
-  /**
-   * Send the selected room to another deck, a new one with "new", into empty
-   * space there, and follow it. FP 4.3.3.
-   */
-  function sendRoom(to: number | "new"): void {
+  /** Select something, or nothing, and put the pieces that suit its room first in the library. */
+  function select(sel: Selection | undefined): void {
+    selection = sel;
+    if (sel?.type === "group" && sel.room !== undefined) {
+      const group = components().find((c) => c.key === baseKey(sel.room!))?.group;
+      if (group !== undefined && group !== suits) {
+        suits = group;
+        drawRight();
+        if (pieceSearch === "" && pieceKind === "" && library === "pieces") right.querySelector(".fp-browse")!.scrollTop = 0;
+      }
+    }
+    for (const row of left.querySelectorAll<HTMLElement>(".fp-row[data-key]")) {
+      row.classList.toggle("picked", sel?.type === "group" && sel.room !== undefined && baseKey(sel.room) === row.dataset["key"]);
+    }
+    drawSelection();
+  }
+
+  /** Give the selected room to another component, or make corridor of it. FP 9.2. */
+  function reassign(to: string): void {
     const sel = selection;
-    if (sel?.type !== "region" && sel?.type !== "group") return;
+    if (sel?.type !== "group" || sel.room === undefined) return;
+    const component = components().find((c) => c.key === to);
+    const owner = component === undefined ? CORRIDOR : component.rooms > 1 ? nextRoom(component, report.tallies.find((t) => t.key === to)) : to;
+    commit(paint(plan(), deck, sel.squares, owner), { ...sel, room: owner });
+  }
+
+  /** What is selected, or about to be placed, and what can be done to it. FP 10.9.2. */
+  function drawInspector(): void {
+    const act = (label: string, what: () => void, title: string) => button(label, what, { class: "fp-small", title });
+    const parts: HTMLElement[] = [];
+    if (tool.kind === "symbol" || tool.kind === "tile" || tool.kind === "access") {
+      const name = tool.kind === "symbol" ? symbolById(tool.id)?.name : tool.kind === "tile" ? tileById(tool.id)?.name : tool.access === "hatch" ? "Hatch" : tool.access === "lift" ? "Lift" : "Stairs";
+      parts.push(
+        el("strong", {}, [`Placing: ${name ?? "a piece"}`]),
+        act(rotation === 0 ? "Turn" : `Turn (${rotation}°)`, turn, "Turn it a quarter (R)"),
+        act(flipped ? "Flip (flipped)" : "Flip", flip, "Mirror it (F)"),
+        act("Done", () => selectTool({ kind: "move" }), "Back to selecting (Esc)"),
+      );
+    } else if (selection !== undefined && drag?.moved !== true) {
+      const sel = selection;
+      const edge = sel.type === "fixture" ? plan().fixtures[sel.index] : undefined;
+      const isEdge = edge !== undefined && "edge" in edge;
+      if (sel.type === "group" && sel.room !== undefined) {
+        const room = sel.room;
+        const pick = el("select", { "aria-label": "What this room is", title: "Make this room something else" });
+        const key = baseKey(room);
+        const known = room === CORRIDOR || components().some((c) => c.key === key);
+        if (!known) pick.append(new Option(`${nameOf(room)} (not in the design)`, key));
+        for (const { component, number } of numbered(components())) pick.append(new Option(component.key === key ? nameOf(room) : `${number}. ${shortLabel(component)}`, component.key));
+        pick.append(new Option("Corridor", CORRIDOR));
+        pick.value = key;
+        pick.addEventListener("change", () => reassign(pick.value));
+        const size = formatSquares(sel.squares.length * CELL * CELL);
+        const component = components().find((c) => c.key === key);
+        const tally = report.tallies.find((t) => t.key === key);
+        const wanted = component === undefined || tally === undefined || tally.target === 0 ? "" : component.rooms > 1 ? ` of ${squaresPerRoom(component)}` : formatSquares(tally.placed) === size ? ` of ${tally.target}` : ` here, ${formatSquares(tally.placed)} of ${tally.target}`;
+        parts.push(pick, el("span", { class: "fp-count" }, [`${size}${wanted} squares`]));
+        if (known) parts.push(act("Paint", () => selectTool(room === CORRIDOR ? { kind: "corridor" } : { kind: "paint", owner: room }), "Take up its brush, to add to it"));
+      } else {
+        parts.push(el("strong", {}, [titleOf(sel)]));
+        if (sel.type !== "group" && !isEdge) {
+          const under = roomUnder(sel);
+          if (under !== undefined) parts.push(act("Its room", () => select(asRoom(under)), "Select the room it stands in; clicking it again does the same"));
+        }
+      }
+      if (!isEdge) parts.push(act("Turn", turn, "Turn it a quarter (R)"), act("Flip", flip, "Mirror it (F)"));
+      if (!isEdge) parts.push(act("Copy", duplicate, "Another of it, in the nearest space (Ctrl+D)"));
+      if (!isEdge) {
+        const to = el("select", { "aria-label": "Send to another deck", title: "Send it to another deck (Page Up, Page Down)" });
+        to.append(new Option("To deck…", ""));
+        for (const [i, d] of plan().decks.entries()) if (i !== deck) to.append(new Option(d.name, String(i)));
+        to.append(new Option("A new deck", "new"));
+        to.addEventListener("change", () => sendSelection(to.value === "new" ? "new" : Number(to.value)));
+        parts.push(to);
+      }
+      parts.push(act("Delete", removeSelection, "Take it away (Delete)"));
+    }
+    inspector.hidden = parts.length === 0;
+    inspector.replaceChildren(...parts);
+  }
+
+  /** The room a piece stands in, by where its middle is. */
+  function roomUnder(sel: Extract<Selection, { index: number }>): Region | undefined {
+    const it = sel.type === "tile" ? plan().tiles[sel.index] : plan().fixtures[sel.index];
+    if (it === undefined || "edge" in it) return undefined;
+    const [w, h] = "tile" in it ? tileFootprint(it) : pieceSize(it);
+    return roomAt(cellOf(it.x + w / 2), cellOf(it.y + h / 2));
+  }
+
+  function titleOf(sel: Selection): string {
+    if (sel.type === "tile") return plan().tiles[sel.index]?.code ?? "Tile";
+    if (sel.type === "fixture") {
+      const f = plan().fixtures[sel.index];
+      if (f === undefined) return "";
+      if ("edge" in f) return `${EDGE_NAMES[f.kind]}, ${f.length ?? 1} wide`;
+      return symbolById(f.symbol ?? (f.kind === "symbol" ? undefined : ACCESS_SYMBOLS[f.kind]))?.name ?? "Piece";
+    }
+    const rooms = new Set(sel.squares.map(([x, y]) => roomAt(x, y))).size;
+    const others = sel.fixtures.length + sel.tiles.length;
+    const some = (n: number, what: string) => (n === 0 ? [] : [`${n} ${what}${n === 1 ? "" : "s"}`]);
+    return [...some(rooms, "room"), ...some(others, others === 1 && rooms === 0 ? "piece" : "piece or door")].join(", ").replace("piece or doors", "pieces and doors");
+  }
+
+  /** Send what is selected to another deck, a new one with "new", into empty space there, and follow it. FP 4.3.3. */
+  function sendSelection(to: number | "new"): void {
+    const sel = selection;
+    if (sel === undefined) return;
     let next = plan();
     const target = to === "new" ? next.decks.length : to;
     if (to === "new") next = addDeck(next);
-    if (sel.type === "group") {
-      const moved = moveGroupToDeck(next, deck, sel, target);
-      if (moved === undefined) return;
-      deck = target;
-      commit(moved.plan, { type: "group", ...moved.group });
-      return;
-    }
-    const done = moveSquaresToDeck(next, deck, sel.squares, target);
-    if (done === undefined) return;
+    const moved = moveGroupToDeck(next, deck, asGroup(sel), target);
+    if (moved === undefined) return;
     deck = target;
-    commit(done.plan, { type: "region", squares: done.squares });
+    commit(moved.plan, sel.type === "group" ? { ...sel, ...moved.group } : sel);
+    bring(groupBox(plan(), asGroup(selection)));
+  }
+
+  // ------------------------------------------------------------------- copies
+
+  /** Lay a copy down in the nearest space to a place, and select it. */
+  function layCopy(clip: Clip, x: number, y: number): void {
+    const [px, py] = besides(plan(), deck, clip, x, y);
+    const to = ownersForCopy(plan(), roomsOf);
+    const done = pasteClip(plan(), deck, clip, px, py, to);
+    const { squares, fixtures, tiles } = done.group;
+    const d = done.plan.decks[deck];
+    const owners = new Set(squares.map(([a, b]) => d?.cells[cellKey(a, b)]));
+    const [only] = owners;
+    const alone = squares.length === 0 && fixtures.length + tiles.length === 1;
+    tool = { kind: "move" };
+    commit(
+      done.plan,
+      alone
+        ? fixtures.length === 1 ? { type: "fixture", index: fixtures[0]! } : { type: "tile", index: tiles[0]! }
+        : { type: "group", ...(owners.size === 1 && only !== undefined ? { room: only } : {}), ...done.group },
+    );
+    bring(groupBox(plan(), done.group));
+  }
+
+  /** Another of what is selected, beside it. */
+  function duplicate(): void {
+    const group = asGroup(selection);
+    const box = groupBox(plan(), group);
+    const clip = copyGroup(plan(), deck, group);
+    if (box !== undefined && clip !== undefined) layCopy(clip, box.x, box.y);
+  }
+
+  function copySelection(): void {
+    const group = asGroup(selection);
+    const box = groupBox(plan(), group);
+    const clip = copyGroup(plan(), deck, group);
+    if (box !== undefined && clip !== undefined) copied = { clip, deck, x: box.x, y: box.y };
+  }
+
+  function pasteCopied(): void {
+    if (copied !== undefined) layCopy(copied.clip, copied.x, copied.y);
   }
 
   /**
@@ -1119,13 +1657,15 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
   let stroke:
     | { readonly owner: Owner | undefined; cells: Map<string, [number, number]>; last: [number, number]; anchor?: [number, number] }
     | undefined;
-  /** A door being dragged along a wall: the wall, where along it the drag began and where it is now. */
   /** A door, valve, opening or wall being drawn: which way it runs, its line, its two ends along it, and where the drag began. */
   let doorDrag: { edge: "n" | "w"; fixed: number; start: number; end: number; from: readonly [number, number] } | undefined;
-  let drag: { from: [number, number]; dx: number; dy: number } | undefined;
+  /** Something being dragged: `again` when it was selected already, so a click without a drag goes on to what is under it. */
+  let drag: { from: [number, number]; dx: number; dy: number; again: boolean; moved: boolean } | undefined;
+  /** The middle line being dragged along. */
+  let lineDrag = false;
   /** A box being drawn with Shift and a drag, to pick up or clear everything in it. FP 10.9.1. */
   let marquee: { from: [number, number]; to: [number, number] } | undefined;
-  let pan: { x: number; y: number; vx: number; vy: number } | undefined;
+  let pan: { x: number; y: number; vx: number; vy: number; click?: Point; moved: boolean } | undefined;
   let spaceHeld = false;
 
   function strokeOwner(): Owner | undefined | null {
@@ -1183,15 +1723,18 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
     } else if (stroke !== undefined) {
       const colour = floorColour(stroke.owner);
       // One shape, so the preview has no seams either; erasing shows as a faint red wash.
-      parts.push(`<path d="${cellsPath(strokeCells(stroke))}" fill="${colour}" opacity="${stroke.owner === undefined ? 0.35 : 0.85}"/>`);
+      const cells = strokeCells(stroke);
+      const both = mirror === undefined ? cells : [...cells, ...cells.map((c) => mirrorCell(c, mirror!))];
+      parts.push(`<path d="${cellsPath(both)}" fill="${colour}" opacity="${stroke.owner === undefined ? 0.35 : 0.85}"/>${outlineMarkup(both, stroke.owner === undefined ? SCREEN.warn : SCREEN.fixture)}`);
     } else if (doorDrag !== undefined) {
       const span = doorSpan();
-      if (span !== undefined) {
-        const len = span.length ?? 1;
+      for (const it of span === undefined ? [] : bothSides(span)) {
+        if (!("edge" in it)) continue;
+        const len = it.length ?? 1;
         parts.push(
-          span.edge === "n"
-            ? `<rect x="${span.x}" y="${span.y - 0.15}" width="${len}" height="0.3" fill="${SCREEN.fixture}" fill-opacity="0.5"/>`
-            : `<rect x="${span.x - 0.15}" y="${span.y}" width="0.3" height="${len}" fill="${SCREEN.fixture}" fill-opacity="0.5"/>`,
+          it.edge === "n"
+            ? `<rect x="${it.x}" y="${it.y - 0.15}" width="${len}" height="0.3" fill="${SCREEN.fixture}" fill-opacity="0.5"/>`
+            : `<rect x="${it.x - 0.15}" y="${it.y}" width="0.3" height="${len}" fill="${SCREEN.fixture}" fill-opacity="0.5"/>`,
         );
       }
     } else if (hover !== undefined && drag === undefined) {
@@ -1201,7 +1744,9 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
           const [w, h] = footprint(symbol, rotation);
           const [ox, oy] = centredOrigin(hover, w, h);
           parts.push(`<rect x="${ox}" y="${oy}" width="${w}" height="${h}" fill="${SCREEN.fixture}" fill-opacity="0.12" stroke="${SCREEN.fixture}" stroke-width="0.04"/>`);
-          parts.push(symbolMarkup({ x: ox, y: oy, rotation, flip: flipped, symbol: tool.id }, SCREEN, symbolHref, 0.7));
+          for (const it of bothSides({ kind: "symbol", deck, x: ox, y: oy, rotation, flip: flipped, symbol: tool.id })) {
+            if (!("edge" in it)) parts.push(symbolMarkup(it, SCREEN, symbolHref, 0.7));
+          }
         }
       } else if (tool.kind === "tile") {
         const entry = tileById(tool.id);
@@ -1222,12 +1767,68 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
             ? `<rect x="${from}" y="${edge.y - 0.12}" width="1" height="0.24" fill="${SCREEN.fixture}" fill-opacity="0.35"/>`
             : `<rect x="${edge.x - 0.12}" y="${from}" width="0.24" height="1" fill="${SCREEN.fixture}" fill-opacity="0.35"/>`,
         );
-      } else if (tool.kind !== "move") {
+      } else if (tool.kind === "move") {
+        // What a press here would pick up.
+        const stack = stackAt(hover);
+        if (stack[0] !== undefined && !stack.some((it) => same(it, selection)) && !(selection?.type === "group" && inGroup(selection, hover))) {
+          const it = stack[0];
+          parts.push(it.type === "group" ? outlineMarkup(it.squares, SCREEN.fixture, 0.55) : `<g opacity="0.6">${selectionMarkup(it, 0, 0, SCREEN.fixture)}</g>`);
+        }
+      } else {
         const [bx, by] = brushAt(hover);
         parts.push(`<rect x="${bx}" y="${by}" width="1" height="1" fill="none" stroke="${floorColour(strokeOwner() ?? undefined)}" stroke-width="0.06"/>`);
       }
     }
     layers.preview.innerHTML = parts.join("");
+    drawReadout();
+  }
+
+  /** A door or a piece, and with Mirror its fellow across the middle line, unless it stands on the line. FP 10.10. */
+  function bothSides(f: Fixture): Fixture[] {
+    if (mirror === undefined) return [f];
+    const other = mirrorFixture(f, mirror);
+    return other.x === f.x && other.y === f.y ? [f] : [other, f];
+  }
+
+  /** The size of what is being drawn or how far it has been dragged, and how much of the room that makes. FP 10.3.1. */
+  function drawReadout(): void {
+    let text = "";
+    if (stroke !== undefined) {
+      const cells = strokeCells(stroke);
+      const [w, h] = stroke.anchor === undefined ? [0, 0] : [Math.abs(stroke.last[0] - stroke.anchor[0]) + 1, Math.abs(stroke.last[1] - stroke.anchor[1]) + 1];
+      const size = formatSquares(cells.length * CELL * CELL);
+      text = stroke.anchor === undefined ? `${size} squares` : `${w} × ${h} = ${size}`;
+      const owner = stroke.owner;
+      const component = owner === undefined ? undefined : components().find((c) => c.key === baseKey(owner));
+      const tally = component === undefined ? undefined : report.tallies.find((t) => t.key === component.key);
+      if (owner !== undefined && component !== undefined && tally !== undefined && tally.target > 0) {
+        const there = plan().decks[deck]?.cells ?? {};
+        const n = instanceOf(owner);
+        const mine = (o: Owner | undefined) => o !== undefined && (n === undefined ? baseKey(o) === component.key : o === owner);
+        // With Mirror, a stateroom's other half is another stateroom, but anything else counts both sides.
+        const all = new Map<string, readonly [number, number]>((mirror === undefined || n !== undefined ? cells : [...cells, ...cells.map((c) => mirrorCell(c, mirror!))]).map((c) => [cellKey(c[0], c[1]), c]));
+        const fresh = [...all.keys()].filter((key) => !mine(there[key])).length * CELL * CELL;
+        const before = n === undefined ? tally.placed : (tally.instances?.[n] ?? 0);
+        const target = n === undefined ? tally.target : squaresPerRoom(component);
+        text += `   ${nameOf(owner)} ${formatSquares(before + fresh)} of ${target}`;
+        readout.dataset["fit"] = before + fresh === target ? "met" : before + fresh > target ? "over" : "";
+      } else readout.dataset["fit"] = "";
+    } else if (drag?.moved === true) {
+      const way = (v: number, more: string, less: string) => (v === 0 ? [] : [`${v > 0 ? more : less} ${Math.abs(v)}`]);
+      text = [...way(drag.dx, "→", "←"), ...way(drag.dy, "↓", "↑")].join("  ");
+      readout.dataset["fit"] = "";
+    } else if (doorDrag !== undefined) {
+      const span = doorSpan();
+      text = span === undefined || (span.length ?? 1) === 1 ? "" : `${span.length} wide`;
+      readout.dataset["fit"] = "";
+    }
+    readout.hidden = text === "" || hover === undefined;
+    readout.textContent = text;
+    if (hover === undefined || readout.hidden) return;
+    const x = (hover.px - view.x) * view.scale + 16;
+    const y = (hover.py - view.y) * view.scale + 18;
+    readout.style.left = `${Math.min(x, canvas.clientWidth - readout.offsetWidth - 6)}px`;
+    readout.style.top = `${Math.min(y, canvas.clientHeight - readout.offsetHeight - 6)}px`;
   }
 
   function ghostTile(entry: TileEntry, p: Point): PlacedTile {
@@ -1238,26 +1839,26 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
     return { deck, x: ox, y: oy, rotation, ...(flipped ? { flip: true } : {}), tile: entry.id, squares: entry.squares, pixels, code: entry.code };
   }
 
-  function describe(p: Point): string {
-    const owner = plan().decks[deck]?.cells[cellKey(p.x, p.y)];
-    const what = owner === undefined ? "empty" : owner === CORRIDOR ? "corridor" : looksFor(components(), plan())(owner).label;
-    const hint =
-      tool.kind === "move"
-        ? "Drag a tile, fitting, door or room to move it by half squares; R turns and F flips a tile, fitting or room, Delete removes, the arrows nudge. Shift+drag picks up everything in a box, Ctrl+click adds or takes out."
-        : tool.kind === "paint" || tool.kind === "corridor" || tool.kind === "erase"
-          ? tool.kind === "erase" ? "Drag to clear, Shift+drag to clear a box of floor and pieces alike." : "Drag to paint, Shift+drag for a rectangle."
-          : tool.kind === "edge"
-            ? tool.edge === "door"
-              ? "Click a wall for a door, drag along it for a wide one."
-              : tool.edge === "open"
-                ? "Click a wall to take a square of it out, drag along it for more."
-                : tool.edge === "wall"
-                  ? "Click a square's edge for a wall, drag along the line for a longer one."
-                  : "Click a wall for an iris valve."
-            : tool.kind === "tile" || tool.kind === "symbol"
-              ? "Click to place; R turns, F flips. Use Move to take one away."
-              : "Click to place. Use Move to take one away.";
-    return `${p.px.toFixed(1)}, ${p.py.toFixed(1)}: ${what}. ${hint} Wheel zooms; right-drag or Space-drag moves the view.`;
+  /** Where the pointer is and what is there, and what the tool in hand does. */
+  function drawStatus(): void {
+    if (hover === undefined) statusWhere.textContent = "";
+    else {
+      const owner = plan().decks[deck]?.cells[cellKey(hover.x, hover.y)];
+      statusWhere.textContent = `${hover.px.toFixed(1)}, ${hover.py.toFixed(1)}  ${owner === undefined ? "Empty" : nameOf(owner)}`;
+    }
+    const other = shape === "box" ? "Shift for a brush" : "Shift for a box";
+    const hints: Record<Tool["kind"], string> = {
+      move: selection === undefined ? "Click a room, a piece or a door to select it; drag to move it. Shift+drag selects everything in a box." : "Drag or arrows move it, by half squares. Click it again for what is under it. Ctrl+click adds more.",
+      paint: `Painting ${tool.kind === "paint" ? nameOf(tool.owner) : ""}. ${shape === "box" ? "Drag a box" : "Drag to paint"}; ${other}. Alt+click paints with what is under the pointer.`,
+      corridor: `Painting corridor. ${shape === "box" ? "Drag a box" : "Drag to paint"}; ${other}.`,
+      erase: shape === "box" ? "Drag a box to clear it, pieces and all; Shift for a brush, which clears only floor." : "Drag to clear floor; Shift for a box, which takes the pieces too.",
+      edge:
+        tool.kind !== "edge" ? "" : { door: "Click a wall for a door, drag along it for a wider one. Click it again to take it out.", iris: "Click a wall for an iris valve. Click it again to take it out.", open: "Click a wall to take a square of it out, drag along it for more.", wall: "Click a square's edge for a wall, drag along the line for a longer one." }[tool.edge],
+      access: "Click to place it. R turns, F flips.",
+      symbol: "Click to place it, as many as you like. R turns, F flips, Esc when done.",
+      tile: "Click to place it. R turns, F flips, Esc when done.",
+    };
+    statusHint.textContent = `${hints[tool.kind]}${mirror !== undefined && tool.kind !== "move" ? " Mirror is on: both sides at once." : ""}`;
   }
 
   // ------------------------------------------------------------ interaction
@@ -1266,14 +1867,26 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
 
   svg.addEventListener("pointerdown", (event) => {
     if (event.button === 1 || event.button === 2 || spaceHeld) {
-      pan = { x: event.clientX, y: event.clientY, vx: view.x, vy: view.y };
+      pan = { x: event.clientX, y: event.clientY, vx: view.x, vy: view.y, moved: false, ...(event.button === 2 && !spaceHeld ? { click: at(event) } : {}) };
       svg.setPointerCapture(event.pointerId);
       canvas.classList.add("fp-panning");
       return;
     }
     if (event.button !== 0) return;
     const p = at(event);
+    hover = p;
     svg.setPointerCapture(event.pointerId);
+    if (mirror !== undefined && (event.target as Element).closest(".fp-grip") !== null) {
+      lineDrag = true;
+      return;
+    }
+    // Alt and a click takes up the brush of whatever is under the pointer. FP 10.6.1.
+    if (event.altKey) {
+      const owner = plan().decks[deck]?.cells[cellKey(p.x, p.y)];
+      if (owner === CORRIDOR) selectTool({ kind: "corridor" });
+      else if (owner !== undefined && components().some((c) => c.key === baseKey(owner))) selectTool({ kind: "paint", owner });
+      return;
+    }
 
     if (tool.kind === "move") {
       if (event.shiftKey) {
@@ -1284,21 +1897,23 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
       // Ctrl and a click adds what is under the pointer to the selection, or
       // takes it out if it is in already. FP 10.9.1.
       if (event.ctrlKey || event.metaKey) {
-        selection = toggled(selection, pickAt(p));
         drag = undefined;
-        drawSelection();
+        select(toggled(selection, stackAt(p)[0]));
         return;
       }
-      // A drag on anything in a group picked up moves the whole group.
-      if (selection?.type !== "group" || !inGroup(selection, p)) selection = pickAt(p);
-      drag = selection === undefined ? undefined : { from: [p.px, p.py], dx: 0, dy: 0 };
-      drawSelection();
+      // A drag on what is selected already moves it, whatever lies over it there.
+      const stack = stackAt(p);
+      const several = selection?.type === "group" && selection.room === undefined;
+      const again = several ? inGroup(asGroup(selection), p) : stack.some((it) => same(it, selection));
+      if (!again) select(stack[0]);
+      drag = selection === undefined ? undefined : { from: [p.px, p.py], dx: 0, dy: 0, again, moved: false };
+      drawPreview();
       return;
     }
     const owner = strokeOwner();
     if (owner !== null) {
       const start = brushAt(p);
-      stroke = { owner, cells: new Map(), last: start, ...(event.shiftKey ? { anchor: start } : {}) };
+      stroke = { owner, cells: new Map(), last: start, ...((shape === "box") !== event.shiftKey ? { anchor: start } : {}) };
       sweep(stroke, start);
       drawPreview();
       return;
@@ -1314,7 +1929,12 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
       const entry = tileById(tool.id);
       if (entry === undefined) return;
       // The image is read first, so the tile is placed knowing its true size.
-      void readFolderImage(entry.id).then(() => commit(placeTile(plan(), ghostTile(entry, p))));
+      void readFolderImage(entry.id).then(() => {
+        const tile = ghostTile(entry, p);
+        const other = mirror === undefined ? tile : mirrorTile(tile, mirror);
+        const next = other.x === tile.x && other.y === tile.y ? plan() : placeTile(plan(), other);
+        commit(placeTile(next, tile));
+      });
       return;
     }
     // Placing always places, even over another piece: a chair goes on a
@@ -1330,7 +1950,7 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
         ...(flipped ? { flip: true } : {}),
         ...(tool.symbol === undefined ? {} : { symbol: tool.symbol }),
       };
-      commit(placeFixture(plan(), fixture));
+      placeBoth(fixture);
       return;
     }
     if (tool.kind === "symbol") {
@@ -1338,17 +1958,39 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
       if (symbol === undefined) return;
       const [w, h] = footprint(symbol, rotation);
       const [ox, oy] = centredOrigin(p, w, h);
-      commit(placeFixture(plan(), { kind: "symbol", deck, x: ox, y: oy, rotation, ...(flipped ? { flip: true } : {}), symbol: symbol.id }));
+      recent = [symbol.id, ...recent.filter((id) => id !== symbol.id)].slice(0, RECENT);
+      placeBoth({ kind: "symbol", deck, x: ox, y: oy, rotation, ...(flipped ? { flip: true } : {}), symbol: symbol.id });
     }
+  });
+
+  function placeBoth(f: Fixture): void {
+    commit(bothSides(f).reduce((next, it) => placeFixture(next, it), plan()));
+  }
+
+  svg.addEventListener("dblclick", (event) => {
+    if (mirror === undefined || (event.target as Element).closest(".fp-grip") === null) return;
+    const across = mirror.across === "x" ? "y" : "x";
+    const seen = visibleArea();
+    mirror = middleLine(plan(), across) ?? { across, at: Math.round(across === "x" ? (seen.minX + seen.maxX) / 2 : (seen.minY + seen.maxY) / 2) };
+    drawMiddle();
   });
 
   svg.addEventListener("pointermove", (event) => {
     if (pan !== undefined) {
+      if (Math.hypot(event.clientX - pan.x, event.clientY - pan.y) > 3) pan.moved = true;
+      if (!pan.moved) return;
       view = { ...view, x: pan.vx - (event.clientX - pan.x) / view.scale, y: pan.vy - (event.clientY - pan.y) / view.scale };
       placeViewBox();
       return;
     }
     const p = at(event);
+    const before = hover;
+    hover = p;
+    if (lineDrag && mirror !== undefined) {
+      mirror = { ...mirror, at: toHalf(mirror.across === "x" ? p.px : p.py) };
+      drawMiddle();
+      return;
+    }
     if (marquee !== undefined) {
       marquee = { ...marquee, to: [p.px, p.py] };
       drawPreview();
@@ -1358,9 +2000,10 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
       const dx = toHalf(p.px - drag.from[0]);
       const dy = toHalf(p.py - drag.from[1]);
       if (dx !== drag.dx || dy !== drag.dy) {
-        drag = { ...drag, dx, dy };
+        drag = { ...drag, dx, dy, moved: true };
         drawSelection();
       }
+      drawReadout();
       return;
     }
     if (stroke !== undefined) {
@@ -1369,7 +2012,7 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
         if (stroke.anchor === undefined) sweep(stroke, next);
         stroke.last = next;
         drawPreview();
-      }
+      } else drawReadout();
       return;
     }
     if (doorDrag !== undefined) {
@@ -1388,12 +2031,11 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
       if (Math.floor(end) !== Math.floor(doorDrag.end)) {
         doorDrag = { ...doorDrag, end };
         drawPreview();
-      }
+      } else drawReadout();
       return;
     }
-    if (hover === undefined || hover.x !== p.x || hover.y !== p.y || tool.kind === "edge" || tool.kind === "symbol" || tool.kind === "tile") {
-      hover = p;
-      status.textContent = describe(p);
+    if (before === undefined || before.x !== p.x || before.y !== p.y || tool.kind === "edge" || tool.kind === "symbol" || tool.kind === "tile" || tool.kind === "move") {
+      drawStatus();
       drawPreview();
     }
   });
@@ -1406,10 +2048,21 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
     if (done.owner === undefined && done.anchor !== undefined) {
       const [x0, x1] = [Math.min(done.anchor[0], done.last[0]), Math.max(done.anchor[0], done.last[0]) + 1];
       const [y0, y1] = [Math.min(done.anchor[1], done.last[1]), Math.max(done.anchor[1], done.last[1]) + 1];
-      commit(removeGroup(plan(), deck, gather(x0, y0, x1, y1, false)));
+      let next = plan();
+      const boxes = [[x0, y0, x1, y1] as const];
+      if (mirror !== undefined) {
+        const { across, at: line } = mirror;
+        boxes.push(across === "x" ? [2 * line - x1, y0, 2 * line - x0, y1] : [x0, 2 * line - y1, x1, 2 * line - y0]);
+      }
+      const groups = boxes.map((b) => gather(...b, false));
+      const together = (pick: (g: Group) => readonly number[]) => [...new Set(groups.flatMap(pick))];
+      next = removeGroup(next, deck, { squares: groups.flatMap((g) => g.squares), fixtures: together((g) => g.fixtures), tiles: together((g) => g.tiles) });
+      commit(next);
+      drawPreview();
       return;
     }
-    commit(paint(plan(), deck, strokeCells(done), done.owner));
+    const cells = strokeCells(done);
+    commit(mirror === undefined ? paint(plan(), deck, cells, done.owner) : paintBoth(plan(), deck, cells, done.owner, mirror, roomsOf));
     advanceStateroom();
   }
 
@@ -1426,9 +2079,9 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
       true,
     );
     const empty = group.squares.length === 0 && group.fixtures.length === 0 && group.tiles.length === 0;
-    selection = empty ? undefined : { type: "group", ...group };
     drawPreview();
-    drawSelection();
+    select(empty ? undefined : { type: "group", ...group });
+    drawStatus();
   }
 
   function endDoor(): void {
@@ -1436,17 +2089,30 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
     doorDrag = undefined;
     if (span === undefined) return;
     // Clicking a wall that already has exactly this door or valve takes it out.
-    const same = plan().fixtures.find(
-      (f) => "edge" in f && f.deck === deck && f.kind === span.kind && f.x === span.x && f.y === span.y && f.edge === span.edge && (f.length ?? 1) === (span.length ?? 1),
-    );
-    commit(same !== undefined ? removeFixture(plan(), same) : placeFixture(plan(), span));
+    const like = (it: EdgeFixture) =>
+      plan().fixtures.find(
+        (f) => "edge" in f && f.deck === deck && f.kind === it.kind && f.x === it.x && f.y === it.y && f.edge === it.edge && (f.length ?? 1) === (it.length ?? 1),
+      );
+    if (like(span) === undefined) {
+      placeBoth(span);
+      return;
+    }
+    const gone = bothSides(span).flatMap((it) => ("edge" in it ? [like(it)] : [])).filter((f) => f !== undefined);
+    commit(gone.reduce((next, f) => removeFixture(next, f), plan()));
   }
 
   function endDrag(): void {
     const done = drag;
     drag = undefined;
     if (done === undefined || selection === undefined || (done.dx === 0 && done.dy === 0)) {
-      drawSelection();
+      // A click on what was selected already goes on to the next thing there: a bed, the room it is in, the tile under that.
+      if (done?.again === true && !done.moved && hover !== undefined) {
+        const stack = stackAt(hover);
+        const now = stack.findIndex((it) => same(it, selection));
+        select(stack[(now + 1) % stack.length]);
+      } else drawSelection();
+      drawPreview();
+      drawStatus();
       return;
     }
     moveSelection(done.dx, done.dy);
@@ -1462,14 +2128,9 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
     } else if (sel.type === "tile") {
       const t = plan().tiles[sel.index];
       if (t !== undefined) commit(replaceTile(plan(), sel.index, { ...t, x: toHalf(t.x + dx), y: toHalf(t.y + dy) }), sel);
-    } else if (sel.type === "group") {
+    } else {
       commit(moveGroup(plan(), deck, sel, dx, dy), {
         ...sel,
-        squares: sel.squares.map(([x, y]) => [toHalf(x + dx), toHalf(y + dy)] as const),
-      });
-    } else {
-      commit(moveSquares(plan(), deck, sel.squares, dx, dy), {
-        type: "region",
         squares: sel.squares.map(([x, y]) => [toHalf(x + dx), toHalf(y + dy)] as const),
       });
     }
@@ -1490,8 +2151,19 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
 
   svg.addEventListener("pointerup", () => {
     if (pan !== undefined) {
+      const { click, moved } = pan;
       pan = undefined;
       canvas.classList.remove("fp-panning");
+      // The right button without a drag lets go of the tool and selects what is there.
+      if (click !== undefined && !moved) {
+        const stack = stackAt(click);
+        if (tool.kind !== "move") selectTool({ kind: "move" });
+        select(stack.find((it) => same(it, selection)) ?? stack[0]);
+      }
+      return;
+    }
+    if (lineDrag) {
+      lineDrag = false;
       return;
     }
     if (marquee !== undefined) endMarquee();
@@ -1501,6 +2173,7 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
   });
   svg.addEventListener("pointercancel", () => {
     pan = undefined;
+    lineDrag = false;
     marquee = undefined;
     stroke = undefined;
     doorDrag = undefined;
@@ -1512,6 +2185,7 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
     if (stroke === undefined && drag === undefined && doorDrag === undefined && marquee === undefined) {
       hover = undefined;
       drawPreview();
+      drawStatus();
     }
   });
 
@@ -1531,6 +2205,8 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
     (event) => {
       event.preventDefault();
       zoom(event.deltaY < 0 ? 1.15 : 1 / 1.15, event);
+      hover = at(event);
+      drawPreview();
     },
     { passive: false },
   );
@@ -1548,11 +2224,13 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
       };
     }
     const w = canvas.clientWidth || 800;
-    const h = canvas.clientHeight || 600;
+    // What is selected is told over the top of the deck, so the ship keeps clear of it.
+    const top = 40;
+    const h = (canvas.clientHeight || 600) - top;
     const spanX = area.maxX - area.minX + 5;
     const spanY = area.maxY - area.minY + 5;
     const scale = Math.max(4, Math.min(60, Math.min(w / spanX, h / spanY)));
-    view = { scale, x: area.minX - 2.5 - (w / scale - spanX) / 2, y: area.minY - 2.5 - (h / scale - spanY) / 2 };
+    view = { scale, x: area.minX - 2.5 - (w / scale - spanX) / 2, y: area.minY - 2.5 - (h / scale - spanY) / 2 - top / scale };
     placeViewBox();
   }
 
@@ -1574,86 +2252,75 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
       const f = plan().fixtures[sel.index];
       if (f !== undefined) commit(removeFixture(plan(), f));
     } else if (sel.type === "tile") commit(removeTile(plan(), sel.index));
-    else if (sel.type === "group") commit(removeGroup(plan(), deck, sel));
-    else commit(paint(plan(), deck, sel.squares, undefined));
+    else commit(removeGroup(plan(), deck, sel));
   }
 
-  /** Turn or mirror the selected room in place. FP 7.1.2. */
-  function turnRegion(sel: Extract<Selection, { type: "region" }>, how: "turn" | "flip"): boolean {
-    const done = turnSquares(plan(), deck, sel.squares, how);
-    commit(done.plan, { type: "region", squares: done.squares });
-    return true;
-  }
-
-  function turnSelection(): boolean {
+  /** Turn a quarter, or mirror, what is selected: a room and what is in it, several things together, or one piece. FP 7.1.2. */
+  function change(how: "turn" | "flip"): boolean {
     const sel = selection;
     if (sel === undefined) return false;
-    // A group does not turn; R does nothing rather than turn the next piece unseen.
-    if (sel.type === "group") return true;
-    if (sel.type === "region") return turnRegion(sel, "turn");
-    const next = (r: Rotation) => ((r + 90) % 360) as Rotation;
+    if (sel.type === "group") {
+      const done = turnGroup(plan(), deck, sel, how);
+      commit(done.plan, { ...sel, ...done.group });
+      return true;
+    }
+    const changed = <T extends { readonly rotation: Rotation; readonly flip?: boolean }>(it: T): T =>
+      how === "turn" ? { ...it, rotation: ((it.rotation + 90) % 360) as Rotation } : { ...it, flip: it.flip !== true };
     if (sel.type === "tile") {
       const t = plan().tiles[sel.index];
-      if (t !== undefined) commit(replaceTile(plan(), sel.index, { ...t, rotation: next(t.rotation) }), sel);
+      if (t !== undefined) commit(replaceTile(plan(), sel.index, changed(t)), sel);
       return true;
     }
     const f = plan().fixtures[sel.index];
-    if (f === undefined || "edge" in f) return false;
-    commit(replaceFixture(plan(), sel.index, { ...f, rotation: next(f.rotation) }), sel);
+    if (f === undefined || "edge" in f) return true;
+    commit(replaceFixture(plan(), sel.index, changed(f)), sel);
     return true;
   }
 
-  /** Mirror the selected tile, piece or room. */
-  function flipSelection(): boolean {
-    const sel = selection;
-    if (sel === undefined) return false;
-    if (sel.type === "group") return true;
-    if (sel.type === "region") return turnRegion(sel, "flip");
-    if (sel.type === "tile") {
-      const t = plan().tiles[sel.index];
-      if (t !== undefined) commit(replaceTile(plan(), sel.index, { ...t, flip: t.flip !== true }), sel);
-      return true;
-    }
-    const f = plan().fixtures[sel.index];
-    if (f === undefined || "edge" in f) return false;
-    commit(replaceFixture(plan(), sel.index, { ...f, flip: f.flip !== true }), sel);
-    return true;
+  function isEdgeSelected(): boolean {
+    const f = selection?.type === "fixture" ? plan().fixtures[selection.index] : undefined;
+    return f !== undefined && "edge" in f;
   }
 
   /** Turn the selection with Move, or whatever is about to be placed with any other tool. */
   function turn(): void {
-    if (tool.kind === "move" && turnSelection()) return;
+    if (tool.kind === "move" && change("turn")) return;
     rotation = ((rotation + 90) % 360) as Rotation;
+    drawInspector();
     drawPreview();
   }
 
   function flip(): void {
-    if (tool.kind === "move" && flipSelection()) return;
+    if (tool.kind === "move" && change("flip")) return;
     flipped = !flipped;
-    drawRight();
+    drawInspector();
     drawPreview();
   }
 
-  function nudgeSelection(dx: number, dy: number): void {
-    moveSelection(dx, dy);
-  }
-
-
   // -------------------------------------------------------------------- draw
 
+  /** What the report was made from, so going to another deck does not make it again. */
+  let checked = { manifest: host.manifest, plan: host.plan };
+
   function draw(): void {
-    report = check(host.manifest, plan());
+    if (checked.manifest !== host.manifest || checked.plan !== plan()) {
+      checked = { manifest: host.manifest, plan: plan() };
+      report = check(checked.manifest, checked.plan);
+    }
     deck = Math.min(deck, plan().decks.length - 1);
     // A brush for a component the design no longer has goes back to Move.
     if (tool.kind === "paint") {
       const key = tool.owner.split("#")[0]!;
       if (!components().some((c) => c.key === key)) tool = { kind: "move" };
     }
+    shown = deck;
+    drawTools();
     drawLeft();
     drawRight();
-    drawProblems();
     drawDeckBar();
+    drawStart();
     drawCanvas();
+    drawStatus();
     canvas.dataset["tool"] = tool.kind;
   }
 
@@ -1666,12 +2333,31 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
 
   return {
     refresh: draw,
+    open() {
+      deck = 0;
+      overlay = "above";
+      tool = { kind: "move" };
+      selection = undefined;
+      mirror = undefined;
+      lastOwner = undefined;
+      suits = undefined;
+      openMenu = undefined;
+      renaming = false;
+      layoutDecks = undefined;
+      undo.length = 0;
+      redo.length = 0;
+      draw();
+      // Off the screen there is no size to fit to, so it fits as it is next shown.
+      fitted = canvas.clientWidth > 0;
+      if (fitted) fit();
+    },
     fit,
     labels: () => labels,
     piecesShown: () => piecesShown,
     key(event) {
       const target = event.target as HTMLElement | null;
       if (target !== null && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT")) return false;
+      if (help.open) return false;
       const mod = event.ctrlKey || event.metaKey;
       const down = event.type === "keydown";
       if (down && mod && event.key.toLowerCase() === "z") {
@@ -1682,6 +2368,25 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
       if (down && mod && event.key.toLowerCase() === "y") {
         redoOnce();
         return true;
+      }
+      if (down && mod && !event.shiftKey && !event.altKey) {
+        const key = event.key.toLowerCase();
+        if (key === "a") {
+          const all = gather(-Infinity, -Infinity, Infinity, Infinity, true);
+          if (tool.kind !== "move") selectTool({ kind: "move" });
+          select(all.squares.length + all.fixtures.length + all.tiles.length === 0 ? undefined : { type: "group", ...all });
+          return true;
+        }
+        if (key === "v" && copied !== undefined) {
+          pasteCopied();
+          return true;
+        }
+        if (selection !== undefined && (key === "c" || key === "x" || key === "d")) {
+          if (key === "d") duplicate();
+          else copySelection();
+          if (key === "x") removeSelection();
+          return true;
+        }
       }
       if (down && !mod && event.key.toLowerCase() === "r") {
         turn();
@@ -1696,9 +2401,9 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
           removeSelection();
           return true;
         }
-        if ((event.key === "PageUp" || event.key === "PageDown") && (selection.type === "region" || selection.type === "group")) {
+        if ((event.key === "PageUp" || event.key === "PageDown") && !isEdgeSelected()) {
           const to = deck + (event.key === "PageUp" ? -1 : 1);
-          if (to >= 0 && to < plan().decks.length) sendRoom(to);
+          if (to >= 0 && to < plan().decks.length) sendSelection(to);
           return true;
         }
         const arrows: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
@@ -1706,7 +2411,7 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
         if (step !== undefined) {
           // Half a square, or a whole one with Shift.
           const unit = event.shiftKey ? 1 : CELL;
-          nudgeSelection(step[0] * unit, step[1] * unit);
+          moveSelection(step[0] * unit, step[1] * unit);
           return true;
         }
       }
@@ -1715,7 +2420,40 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
         canvas.classList.toggle("fp-grab", down);
         return true;
       }
+      if (down && !mod && !event.altKey) {
+        const pick: Record<string, () => void> = {
+          v: () => selectTool({ kind: "move" }),
+          b: paintAgain,
+          c: () => selectTool({ kind: "corridor" }),
+          e: () => selectTool({ kind: "erase" }),
+          d: () => selectTool({ kind: "edge", edge: "door" }),
+          i: () => selectTool({ kind: "edge", edge: "iris" }),
+          o: () => selectTool({ kind: "edge", edge: "open" }),
+          w: () => selectTool({ kind: "edge", edge: "wall" }),
+          l: () => selectTool({ kind: "access", access: "lift" }),
+          h: () => selectTool({ kind: "access", access: "hatch", symbol: "sheet-hatch-updown" }),
+          s: () => selectTool({ kind: "access", access: "stairs" }),
+          x: swapShape,
+          m: toggleMirror,
+          "0": fit,
+          "[": () => showDeck(deck - 1),
+          "]": () => showDeck(deck + 1),
+          "?": () => help.showModal(),
+        };
+        const act = pick[event.key.toLowerCase()];
+        // A key held down does not go on switching things.
+        if (act !== undefined) {
+          if (!event.repeat || event.key === "[" || event.key === "]") act();
+          return true;
+        }
+      }
       if (down && event.key === "Escape") {
+        if (openMenu !== undefined) {
+          openMenu = undefined;
+          drawDeckBar();
+          return true;
+        }
+        marquee = undefined;
         stroke = undefined;
         doorDrag = undefined;
         drag = undefined;

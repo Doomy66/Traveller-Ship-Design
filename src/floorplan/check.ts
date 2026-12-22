@@ -43,6 +43,9 @@ export interface PlanProblem {
   readonly message: string;
   /** The FloorPlanSpec clause the rule is in. */
   readonly clause: string;
+  /** The component or the deck it is about, where it is about one, so the screen can go there. */
+  readonly component?: string;
+  readonly deck?: number;
 }
 
 export interface Report {
@@ -79,8 +82,9 @@ function statusOf(component: Component, placed: number): Status {
 
 export function check(manifest: Manifest, plan: FloorPlan): Report {
   const problems: PlanProblem[] = [];
-  const warn = (message: string, clause: string) => problems.push({ severity: "warning", message, clause });
-  const note = (message: string, clause: string) => problems.push({ severity: "note", message, clause });
+  type About = Pick<PlanProblem, "component" | "deck">;
+  const warn = (message: string, clause: string, about: About = {}) => problems.push({ severity: "warning", message, clause, ...about });
+  const note = (message: string, clause: string, about: About = {}) => problems.push({ severity: "note", message, clause, ...about });
 
   // Count every square by the component it belongs to. A 0t item's squares
   // only mark where it is, so they do not count towards the whole ship. FP 3.4.1.
@@ -125,9 +129,9 @@ export function check(manifest: Manifest, plan: FloorPlan): Report {
     if (status === "short" && count === 0) {
       untouched.push(component.label);
     } else if (status === "short") {
-      warn(`${component.label} has ${squares(count)} of ${component.target}.`, "5.2");
+      warn(`${component.label} has ${squares(count)} of ${component.target}.`, "5.2", { component: component.key });
     } else if (status === "over") {
-      warn(`${component.label} has ${squares(count)}, ${formatSquares(count - component.target)} more than its ${component.target}.`, "5.2");
+      warn(`${component.label} has ${squares(count)}, ${formatSquares(count - component.target)} more than its ${component.target}.`, "5.2", { component: component.key });
     }
     let rooms: Tally["rooms"];
     if (component.rooms > 1) {
@@ -138,7 +142,7 @@ export function check(manifest: Manifest, plan: FloorPlan): Report {
       const tooFew = rooms.drawn < rooms.wanted && count >= component.target;
       if (tooMany || tooFew) {
         const what = component.key === "staterooms" ? `${rooms.wanted} staterooms are` : `${component.label} is ${rooms.wanted} rooms,`;
-        warn(`${what} drawn as ${rooms.drawn} ${rooms.drawn === 1 ? "room" : "rooms"}.`, "5.4");
+        warn(`${what} drawn as ${rooms.drawn} ${rooms.drawn === 1 ? "room" : "rooms"}.`, "5.4", { component: component.key });
       }
     }
     const its = instances.get(component.key);
@@ -169,14 +173,14 @@ export function check(manifest: Manifest, plan: FloorPlan): Report {
     if (known.has(key)) continue;
     const label = plan.remembered[key]?.label ?? key;
     orphans.push({ key, label, squares: count });
-    warn(`${squares(count)} belong to ${label}, which the design no longer has.`, "9.2");
+    warn(`${squares(count)} belong to ${label}, which the design no longer has.`, "9.2", { component: key });
   }
 
   // Components whose tonnage moved since the plan was saved. FP 9.3.
   for (const component of manifest.components) {
     const was = plan.remembered[component.key];
     if (was !== undefined && was.tons !== component.tons) {
-      note(`${component.label} was ${was.tons} tons when the plan was drawn and is ${component.tons} now.`, "9.3");
+      note(`${component.label} was ${was.tons} tons when the plan was drawn and is ${component.tons} now.`, "9.3", { component: component.key });
     }
   }
 
@@ -200,7 +204,7 @@ export function check(manifest: Manifest, plan: FloorPlan): Report {
   // Every deck joined to the first, through lifts, hatches and stairs that line up. FP 6.1, 6.2.
   const cutOff = unreachableDecks(plan);
   for (const deck of cutOff) {
-    warn(`${plan.decks[deck]?.name ?? `Deck ${deck + 1}`} has no lift, hatch or stairs to the rest of the ship.`, "6.2");
+    warn(`${plan.decks[deck]?.name ?? `Deck ${deck + 1}`} has no lift, hatch or stairs to the rest of the ship.`, "6.2", { deck });
   }
 
   return {

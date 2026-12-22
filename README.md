@@ -43,8 +43,9 @@ of writing, this is 100% Claude generated to my exacting requirements.
 
 The Floor plan button beside Design lays the ship out on Traveller's 1.5-metre
 deck squares, deck by deck. Every component that takes up room has to go
-somewhere: pick it, paint its squares, and the panel says how many it still
-wants. The book's guidance sets the targets, two squares to the ton and six to
+somewhere: pick it, drag its room out, and the size shows as you go. Rooms move,
+turn, copy and go to other decks with their doors and furniture, and Mirror
+draws both sides of the ship at once. The book's guidance sets the targets, two squares to the ton and six to
 a stateroom, with the whole ship allowed ten per cent either way for corridors.
 Engineering can be split across two nacelles and a jump drive across two decks;
 it only has to add up.

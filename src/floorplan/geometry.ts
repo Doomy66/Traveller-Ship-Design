@@ -18,11 +18,20 @@ const STEPS: readonly (readonly [number, number])[] = [
   [0, -CELL],
 ];
 
+/** Rooms already worked out. A deck is never changed, only replaced, so the deck itself is the key. */
+const found = new WeakMap<Deck, readonly Region[]>();
+
 /**
  * The deck's rooms: squares of one owner that touch edge to edge. A corner
  * touching is not enough, since nobody walks through a corner. FP 2.4.
  */
-export function regions(deck: Deck): Region[] {
+export function regions(deck: Deck): readonly Region[] {
+  let rooms = found.get(deck);
+  if (rooms === undefined) found.set(deck, (rooms = findRegions(deck)));
+  return rooms;
+}
+
+function findRegions(deck: Deck): Region[] {
   const seen = new Set<string>();
   const out: Region[] = [];
   for (const [start, owner] of Object.entries(deck.cells)) {

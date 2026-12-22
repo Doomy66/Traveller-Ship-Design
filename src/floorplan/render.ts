@@ -7,7 +7,7 @@
  * standalone document.
  */
 
-import type { Bounds } from "./geometry";
+import type { Bounds, Region } from "./geometry";
 import { labelPoint, regions, storedEdge, walls } from "./geometry";
 import type { Component, ComponentGroup } from "./manifest";
 import type { Deck, EdgeFixture, FloorPlan, Owner, PlacedTile, SquareFixture } from "./plan";
@@ -292,11 +292,47 @@ export function wallsMarkup(
   return d === "" ? "" : `<path d="${d}" stroke="${palette.wall}" stroke-width="${width}" stroke-linecap="square" fill="none"${extra}/>`;
 }
 
+/** How wide a letter is and how far apart two lines are, for the size of the type. */
+const LETTER = 1 / 1.7;
+const LINE = 1.05;
+
+/** A label in two lines, broken at the space that leaves them most nearly even. */
+function twoLines(label: string): [string, string] | undefined {
+  let best: [string, string] | undefined;
+  for (let at = label.indexOf(" "); at !== -1; at = label.indexOf(" ", at + 1)) {
+    const lines: [string, string] = [label.slice(0, at), label.slice(at + 1)];
+    if (best === undefined || Math.max(lines[0].length, lines[1].length) < Math.max(best[0].length, best[1].length)) best = lines;
+  }
+  return best;
+}
+
+/** How far a room runs each way through its label, so an L is measured along the arm the label is in. */
+function spanAt(region: Region, x: number, y: number): { readonly wide: number; readonly high: number } {
+  const inside = new Set(region.squares.map(([cx, cy]) => `${cx},${cy}`));
+  // The label may sit on a corner between cells; the best of the rows and columns that meet there.
+  const run = (across: boolean): number => {
+    let best = 0;
+    for (const nudge of [-CELL / 2, CELL / 2]) {
+      const line = Math.floor(((across ? y : x) + nudge) / CELL) * CELL;
+      const start = Math.floor((across ? x : y) / CELL) * CELL;
+      const has = (v: number) => inside.has(across ? `${v},${line}` : `${line},${v}`);
+      let [low, high] = [start, start];
+      while (has(low - CELL)) low -= CELL;
+      while (has(high)) high += CELL;
+      best = Math.max(best, high - low);
+    }
+    return best;
+  };
+  return { wide: run(true), high: run(false) };
+}
+
 /**
  * A label in each room, drawn over everything in it, geomorph pieces
  * included, with a halo of the background colour so it reads over their
- * lines. FP 8.3. `biggest` lets a name grow to fill a room with the space for
- * it, for the model, which is read from further off (FP 13.2).
+ * lines. A long name in a small room goes on two lines, or up the page, where
+ * that lets it be larger. FP 8.3. `biggest` is the tallest a name can be,
+ * in squares: larger for the model, which is read from further off (FP 13.2),
+ * and whatever suits the zoom on screen.
  */
 export function labelsMarkup(
   deck: Deck,
@@ -311,14 +347,29 @@ export function labelsMarkup(
     const squares = region.squares.length * CELL * CELL;
     if (label === "" || squares < 0.75 || (squares < 2 && label.length > 2)) continue;
     const [x, y] = labelPoint(region);
-    // Shrink long names in small rooms, within limits that stay legible.
-    const xs = region.squares.map((s) => s[0]);
-    const width = Math.max(...xs) - Math.min(...xs) + CELL;
-    const ys = region.squares.map((s) => s[1]);
-    const room = Math.max(0.42, (Math.max(...ys) - Math.min(...ys) + CELL) * 0.4);
-    const size = /^\d+$/.test(label) ? 0.5 : Math.max(0.22, Math.min(biggest, room, (width * 1.7) / Math.max(label.length, 1)));
+    const { wide, high } = spanAt(region, x, y);
+    const number = /^\d+$/.test(label);
+    // The largest it can be along a run, on one line or two, within limits that stay legible.
+    const most = (lines: readonly string[], along: number, over: number) =>
+      Math.min(biggest, (over * 0.8) / (lines.length * LINE), (along * 0.94) / (Math.max(...lines.map((l) => l.length)) * LETTER));
+    let best = { lines: [label] as readonly string[], up: false, size: number ? Math.min(biggest * 1.2, wide * 0.7, high * 0.7) : most([label], wide, high) };
+    if (!number) {
+      const two = twoLines(label);
+      const others = [...(two === undefined ? [] : [{ lines: two, up: false }]), { lines: [label], up: true }, ...(two === undefined ? [] : [{ lines: two, up: true }])];
+      for (const { lines, up } of others) {
+        const size = up ? most(lines, high, wide) : most(lines, wide, high);
+        // Turned or broken only when it is plainly easier to read for it.
+        if (size > best.size * 1.2) best = { lines, up, size };
+      }
+    }
+    const size = Math.max(Math.min(0.2, biggest), best.size);
+    const turn = best.up ? ` transform="rotate(-90 ${n(x)} ${n(y)})"` : "";
+    const text =
+      best.lines.length === 1
+        ? esc(label)
+        : best.lines.map((l, i) => `<tspan x="${n(x)}" y="${n(y + (i - 0.5) * size * LINE)}">${esc(l)}</tspan>`).join(" ");
     out.push(
-      `<text x="${n(x)}" y="${n(y)}" font-size="${n(size)}" fill="${palette.label}" stroke="${palette.background}" stroke-width="0.09" stroke-linejoin="round" paint-order="stroke" text-anchor="middle" dominant-baseline="central" class="fp-label">${esc(label)}</text>`,
+      `<text x="${n(x)}" y="${n(y)}" font-size="${n(size)}"${turn} fill="${palette.label}" stroke="${palette.background}" stroke-width="${n(Math.min(0.09, size * 0.22))}" stroke-linejoin="round" paint-order="stroke" text-anchor="middle" dominant-baseline="central" class="fp-label">${text}</text>`,
     );
   }
   return out.join("");

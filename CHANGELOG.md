@@ -3,6 +3,26 @@
 The version in [package.json](package.json) is the one number that reaches a
 user. Dates are the day the release was tagged.
 
+## Unreleased
+
+The Floor plan screen, reworked.
+
+- **Tools across the top, each with a key.** Select, Room, Corridor, Erase, doors, walls, lifts and stairs are in one bar with pictures, and Undo and Redo with them. Keys (or ?) lists every shortcut. The deck gets the space, and nothing makes it jump about as you work.
+
+- **Drag a room out to size.** A drag now paints a box, and the size shows by the pointer with how much of the room it makes, green when it is exactly right. Shift, or the Brush button, paints freehand as before.
+
+- **A room moves with what is in it.** Its furniture and doors go too when you move, turn, flip, copy, delete or send it to another deck. Several things together can be turned and flipped as well. What is selected is named over the deck, with buttons for everything you can do to it, including making it a different room.
+
+- **Copy and paste.** Ctrl+D lays another beside the first, and a copied stateroom becomes the next one still to be drawn. Ctrl+C, X and V work between decks.
+
+- **Mirror.** Paint, erase and place on both sides of the ship at once. The middle line is found for you and can be dragged.
+
+- **Find things.** Point at a component to light up its rooms, or go straight to it. To do lists only what still needs squares. The checks are behind one button, and choosing one takes you to the room.
+
+- **Pieces you can search.** The library has a search, a choice of kind and the pieces you last used, and puts the ones that suit the room in hand first. Geomorph tiles have their own tab.
+
+- **Room names you can read.** They stay the same size as you zoom, and go on two lines or up the page in a narrow room, on paper too.
+
 ## 2.5.0 — 2026-12-22
 
 Ships in 3D, made from their floor plans.

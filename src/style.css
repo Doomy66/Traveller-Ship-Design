@@ -228,6 +228,11 @@ input[type="checkbox"] { accent-color: var(--accent); margin: 0; padding: 0; }
 body.at-plan .layout, body.at-model .layout { display: none; }
 body.at-plan:not(.at-landing) .floorplan-screen { display: block; }
 body.at-model:not(.at-landing) .model-screen { display: block; }
+/* The plan takes exactly what the bar leaves, however tall that is. */
+@media screen {
+  body.at-plan:not(.at-landing) { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+  body.at-plan:not(.at-landing) .floorplan-screen { flex: 1; min-height: 0; }
+}
 body.at-plan #fold, body.at-model #fold { display: none; }
 .panel-form { border-right: 1px solid var(--line); }
 .panel-sheet { background: var(--panel); max-width: 600px; }

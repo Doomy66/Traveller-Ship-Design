@@ -43,7 +43,7 @@ import type { Outside } from "./exterior";
 import { buildExterior, paintFor } from "./exterior";
 import { styleFor } from "./hull";
 import type { Exterior, FloorPlan, HullStyle } from "./plan";
-import { CELL, cellKey, cellOf, CORRIDOR, HULL_STYLES, STEEPEST_WING, withoutPieces } from "./plan";
+import { CELL, cellKey, cellOf, CORRIDOR, HULL_STYLES, LONGEST_NOSE, STEEPEST_WING, withoutPieces } from "./plan";
 import type { Palette } from "./render";
 import { looksFor, PAPER } from "./render";
 import { deckCells, heading, levelOf, mounts, rectangles, shafts, wallRuns } from "./solid";
@@ -264,6 +264,12 @@ export function renderModel(holder: HTMLElement, host: Pick<FloorPlanHost, "mani
   bend.addEventListener("change", () => choose({ wings: Number(bend.value) }));
   const degrees = (v: number) => (v === 0 ? "Wings flat" : `Wings ${v > 0 ? "up" : "down"} ${Math.abs(v)}°`);
   const wingRow = el("div", {}, el("label", { className: "md-slider" }, bendText, bend), button("Set the wings for me", "Bend each deck's wings the way its place in the ship suggests", () => choose({ wings: undefined })));
+  const reach = el("input", { type: "range", min: "0", max: String(LONGEST_NOSE), step: "1" });
+  const reachText = el("span");
+  const noseWords = (v: number) => (v === 0 ? "No nose" : `Nose ${v}%`);
+  reach.addEventListener("input", () => (reachText.textContent = noseWords(Number(reach.value))));
+  reach.addEventListener("change", () => choose({ nose: Number(reach.value) }));
+  const noseRow = el("div", {}, el("label", { className: "md-slider", title: "How far the nose stands out ahead of the rooms, for the ship's length" }, reachText, reach), button("Set the nose for me", "The length that suits the style", () => choose({ nose: undefined })));
   const split = el("input", { type: "checkbox" });
   split.addEventListener("change", () => choose({ split: split.checked ? true : undefined }));
   const splitRow = el("label", { className: "md-tick", title: "Each deck's wings bend by themselves, even where the floor plan has decks one over the other" }, split, "Split wings");
@@ -283,6 +289,7 @@ export function renderModel(holder: HTMLElement, host: Pick<FloorPlanHost, "mani
     {},
     el("h2", {}, "Hull"),
     el("label", { className: "md-slider" }, "Style", styles),
+    noseRow,
     wingRow,
     splitRow,
     el("label", { className: "md-tick", title: "Off, the hull follows the plan exactly on each side" }, evenly, "Same on both sides"),
@@ -351,6 +358,9 @@ export function renderModel(holder: HTMLElement, host: Pick<FloorPlanHost, "mani
     hullColour.value = paint.hull;
     stripeColour.value = paint.stripe;
     evenly.checked = chosen.lopsided !== true;
+    noseRow.hidden = outside?.hull.nose === undefined;
+    reach.value = String(Math.round(chosen.nose ?? outside?.hull.nose ?? 0));
+    reachText.textContent = chosen.nose === undefined ? "Nose" : noseWords(chosen.nose);
     split.checked = chosen.split === true;
     splitRow.hidden = outside?.hull.splits !== true;
     wingRow.hidden = outside?.hull.winged !== true;

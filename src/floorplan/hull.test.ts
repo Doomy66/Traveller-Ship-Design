@@ -86,6 +86,39 @@ describe("a hull", () => {
   });
 });
 
+describe("a ship wider than she is long", () => {
+  // Fourteen squares across and eight long, as the Roam Pod is.
+  const wide = () => paint(paint(emptyPlan(), 0, area(0, 0, 14, 6), "bridge"), 0, area(4, 6, 6, 2), "manoeuvre");
+
+  it("has a blunt front rather than a beak", () => {
+    for (const style of HULL_STYLES) expect(hull(wide(), { style }).max[0]).toBeLessThan(5);
+  });
+
+  it("is closed at the sides, and so is every ship in the fullest style", () => {
+    for (const style of HULL_STYLES) expect(holes(hull(wide(), { style }))).toBe(0);
+    for (const { design } of CATALOGUE) {
+      const plan = readPlan(design.floorPlan);
+      if (plan !== undefined) expect([design.name, holes(hullFor(plan, manifest(design), { style: "organic" }, 0.1)!)]).toEqual([design.name, 0]);
+    }
+  }, 60_000);
+});
+
+describe("the nose", () => {
+  it("is as long as it is asked to be, in any style, or not there at all", () => {
+    for (const style of HULL_STYLES) {
+      const [none, short, long] = [0, 20, 60].map((nose) => hullFor(body(), SHIP, { style, nose }, 0.2)!);
+      expect(none!.nose).toBe(0);
+      expect(short!.max[0]).toBeGreaterThan(none!.max[0] + 1);
+      // Forty per cent more of a ship fifteen squares long, less what the roundest styles take off the tip.
+      expect(Math.abs(long!.max[0] - short!.max[0] - 6)).toBeLessThan(1.5);
+      expect(long!.nose).toBeCloseTo(60);
+      expect(holes(long!)).toBe(0);
+    }
+    expect(hull(body(), { style: "boxy" }).nose).toBe(0);
+    expect(hull(body(), { style: "smooth" }).nose).toBeGreaterThan(10);
+  });
+});
+
 describe("wings", () => {
   it("are fuel standing out past the rooms, guns at the tips and all", () => {
     expect(hull(winged()).winged).toBe(true);
@@ -183,9 +216,9 @@ describe("the style", () => {
   });
 
   it("is kept with the plan, less anything that makes no sense", () => {
-    const kept = { style: "angular", wings: 30, split: true, lopsided: true, hull: "#aabbcc", stripe: "#112233" } as const;
+    const kept = { style: "angular", wings: 30, nose: 25, split: true, lopsided: true, hull: "#aabbcc", stripe: "#112233" } as const;
     expect(readPlan({ ...body(), exterior: kept })?.exterior).toEqual(kept);
-    expect(readPlan({ ...body(), exterior: { style: "plaid", wings: 400, hull: "red" } })?.exterior).toEqual({ wings: 60 });
+    expect(readPlan({ ...body(), exterior: { style: "plaid", wings: 400, nose: -5, hull: "red" } })?.exterior).toEqual({ wings: 60, nose: 0 });
     expect(readPlan({ ...body(), exterior: { style: "plaid" } })).not.toHaveProperty("exterior");
   });
 

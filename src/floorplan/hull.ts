@@ -11,7 +11,7 @@
  * w up, in squares, with w = 0 at the lowest deck's floor.
  */
 
-import { baseKey, CELL, CORRIDOR, parseCell } from "./plan";
+import { baseKey, CELL, CORRIDOR, LONGEST_NOSE, parseCell } from "./plan";
 import type { Manifest } from "./manifest";
 import type { Exterior, FloorPlan, HullStyle } from "./plan";
 import { heading, levelOf } from "./solid";
@@ -41,7 +41,7 @@ interface Style {
   readonly curve: number;
   /** Gaps this many squares wide between rooms are skinned over. */
   readonly close: number;
-  /** The nose's length, for its width. */
+  /** The nose's length, for its width, when the owner has not set it. */
   readonly nose: number;
   /** The nose's width at its tip, as a share of its base. */
   readonly tip: number;
@@ -62,8 +62,8 @@ interface Style {
 }
 
 const STYLES: Readonly<Record<HullStyle, Style>> = {
-  boxy: { round: 1, margin: 0.3, bevel: 0.35, wall: 0.72, wingBevel: 0.6, straighten: 0.8, curve: 0, close: 1.5, nose: 0, tip: 1, blend: 0, lean: 0, crown: 0, crease: 20 },
-  industrial: { round: 1, margin: 0.25, bevel: 0.25, wall: 0.8, wingBevel: 0.4, straighten: 0.6, curve: 0, close: 0.5, nose: 0, tip: 1, blend: 0, lean: 0, crown: 0, crease: 20 },
+  boxy: { round: 1, margin: 0.3, bevel: 0.35, wall: 0.72, wingBevel: 0.6, straighten: 0.8, curve: 0, close: 1.5, nose: 0, tip: 0.6, blend: 0, lean: 0, crown: 0, crease: 20 },
+  industrial: { round: 1, margin: 0.25, bevel: 0.25, wall: 0.8, wingBevel: 0.4, straighten: 0.6, curve: 0, close: 0.5, nose: 0, tip: 0.75, blend: 0, lean: 0, crown: 0, crease: 20 },
   angular: { round: 1, margin: 0.7, bevel: 1.5, wall: 0.2, wingBevel: 3.2, straighten: 1.15, curve: 0, close: 2, nose: 0.6, tip: 0.45, blend: 0, lean: 0.8, spine: true, crown: 0.9, crease: 16 },
   dart: { round: 1, margin: 1.1, bevel: 5, wall: 0.12, wingBevel: 5, straighten: 1.2, curve: 0, close: 2, nose: 1, tip: 0.12, blend: 0, lean: 1.2, dart: true, crown: 1.6, crease: 12 },
   smooth: { round: 2, margin: 0.8, bevel: 2, wall: 0.12, wingBevel: 4, straighten: 1.05, curve: 3, close: 2.5, nose: 0.75, tip: 0, blend: 0.35, lean: 0, crown: 0.9, crease: 45 },
@@ -373,6 +373,8 @@ export interface Hull {
   readonly winged: boolean;
   /** Whether splitting the wings (`Exterior.split`) makes any odds to her. */
   readonly splits: boolean;
+  /** How long her nose is, as `Exterior.nose` has it, or absent when her bow has no room for one. */
+  readonly nose?: number;
   /** Weapons out on a wing, which go up and down with it: how far, by level and where. */
   liftAt(level: number, u: number, v: number): number;
   /** Where a straight line first meets the skin, and which way the skin faces there. */
@@ -434,7 +436,8 @@ export function hullFor(plan: FloorPlan, manifest: Pick<Manifest, "usableTons" |
 
   // Pictures of the decks, with room round the outside.
   const border = 12;
-  const wide = Math.round((u1 - u0) / CELL) + border * 2;
+  // And ahead of it, for the longest nose there could be.
+  const wide = Math.round((u1 - u0) / CELL + Math.max(9, (u1 - u0) * (LONGEST_NOSE / 100)) / CELL) + border * 2;
   // The middle line goes on a line of the picture or through the middle of a cell, so one half is the other turned over.
   const halfHigh = Math.ceil(Math.max(keel - v0, v1 - keel) / CELL) + border;
   const odd = Math.abs((keel - v0) / CELL - Math.round((keel - v0) / CELL)) > 0.25;
@@ -473,6 +476,7 @@ export function hullFor(plan: FloorPlan, manifest: Pick<Manifest, "usableTons" |
   // An edge thinner than the grid the skin is found on would come out ragged.
   const grain = Math.max(0.22, Math.cbrt(((u1 - u0 + 8) * (halfHigh * 2 * CELL - 4) * (levels * PITCH + 6)) / points));
   const parts: Part[] = [];
+  const spot = new Float64Array(3);
   const widest = { level: 0, squares: 0 };
   const isFuel = Array.from({ length: levels }, (_, level) => picture((c) => c.level === level && c.key === FUEL));
   // A corridor out to a gun is as much a part of the wing as the fuel round it.
@@ -561,6 +565,29 @@ export function hullFor(plan: FloorPlan, manifest: Pick<Manifest, "usableTons" |
   };
   const wings: ({ readonly root: number; readonly span: number; readonly rise: number } | undefined)[] = [];
 
+  /** A nose ahead of a deck that reaches as far forward as any, where it ends square. FP 14.5. */
+  let nose: number | undefined;
+  const noseOf = (level: number, root: number): { readonly shape: Point[]; readonly bevel: number } | undefined => {
+    if (upright) return undefined;
+    const front = most((c) => c.u, cells.filter((c) => c.level === level && Math.abs(c.v - keel) <= root));
+    if (front < u1 - 2.5) return undefined;
+    const edge = cells.filter((c) => c.level === level && c.u > front - 1.5);
+    const [a, b] = [least((c) => c.v, edge), most((c) => c.v, edge)];
+    const [left, right] = even ? [keel - Math.max(keel - a, b - keel), keel + Math.max(keel - a, b - keel)] : [a, b];
+    const base = right - left;
+    if (base < 1.5) return undefined;
+    // A ship wider than she is long gets a blunt front, not a beak.
+    const long = exterior.nose === undefined ? Math.min(base, 9, (u1 - u0) / 4) * style.nose : ((u1 - u0) * exterior.nose) / 100;
+    nose = Math.max(nose ?? 0, (long / (u1 - u0)) * 100);
+    if (long < 0.2) return undefined;
+    const mid = (left + right) / 2;
+    const shape: Point[] = [[front - 2, left], [front, left]];
+    if (style.tip === 0) for (let k = 1; k < 12; k++) shape.push([front + long * Math.sin((Math.PI * k) / 12), mid - (base / 2) * Math.cos((Math.PI * k) / 12)]);
+    else shape.push([front + long, mid - (base / 2) * style.tip], [front + long, mid + (base / 2) * style.tip]);
+    shape.push([front, right], [front - 2, right]);
+    return { shape, bevel: Math.max(style.bevel, Math.min(base / 2, long) * 0.8) };
+  };
+
   for (let level = 0; level < levels; level++) {
     const all = whole[level]!;
     if (all.count() === 0) {
@@ -574,11 +601,20 @@ export function hullFor(plan: FloorPlan, manifest: Pick<Manifest, "usableTons" |
     // Joined wings bend alike, out to the tip of the longest.
     const span = Math.max(...whole.slice(low, high + 1).map(halfOf));
     wings.push(winged ? { root, span, rise: slope } : undefined);
-    const body = winged ? all.where((_, j) => Math.abs(across(j)) <= root) : all;
+    const body = all.where((_, j) => !winged || Math.abs(across(j)) <= root);
     if (body.count() > widest.squares) Object.assign(widest, { level, squares: body.count() });
 
     const middle = level * PITCH + PITCH / 2;
     if (body.count() > 0) {
+      const ahead = noseOf(level, winged ? root : Infinity);
+      if (ahead !== undefined && style.round > 1) {
+        // On a rounded hull it is all one shape with the deck behind it.
+        const within = new Outline([ahead.shape]);
+        for (let j = 0; j < body.high; j++) for (let i = 0; i < body.wide; i++) {
+          within.away(originU + (i + 0.5) * CELL, originV + (j + 0.5) * CELL, spot);
+          if (spot[0]! <= 0) body.set(i, j);
+        }
+      }
       let outline: Outline | undefined;
       if (style.dart === true) {
         const corners: Point[] = [];
@@ -586,6 +622,7 @@ export function hullFor(plan: FloorPlan, manifest: Pick<Manifest, "usableTons" |
         outline = new Outline([wrapped(corners).map(([i, j]): Point => [originU + i * CELL, originV + j * CELL])]);
       } else outline = outlined(body, style.close);
       if (outline !== undefined) parts.push({ outline, level, middle, half: PITCH / 2, margin, bevel: style.bevel, wall: style.wall, body: true });
+      if (outline !== undefined && ahead !== undefined && style.round === 1) parts.push({ outline: new Outline([ahead.shape]), level, middle, half: PITCH / 2, margin, bevel: ahead.bevel, wall: style.wall * 0.6, body: false });
     }
     if (winged) {
       const wing = all.where((_, j) => Math.abs(across(j)) > root - 3);
@@ -607,27 +644,6 @@ export function hullFor(plan: FloorPlan, manifest: Pick<Manifest, "usableTons" |
     }
   }
 
-  // A nose ahead of whichever decks reach furthest forward, where they end square. FP 14.5.
-  if (style.nose > 0 && !upright) {
-    for (let level = 0; level < levels; level++) {
-      const body = parts.find((p) => p.body && p.level === level);
-      if (body === undefined) continue;
-      const front = most((c) => c.u, cells.filter((c) => c.level === level && Math.abs(c.v - keel) <= (wings[level]?.root ?? Infinity)));
-      if (front < u1 - 2.5) continue;
-      const edge = cells.filter((c) => c.level === level && c.u > front - 1.5);
-      const [a, b] = [least((c) => c.v, edge), most((c) => c.v, edge)];
-      const [left, right] = even ? [keel - Math.max(keel - a, b - keel), keel + Math.max(keel - a, b - keel)] : [a, b];
-      const base = right - left;
-      if (base < 1.5) continue;
-      const long = Math.min(base, 9) * style.nose;
-      const mid = (left + right) / 2;
-      const shape: Point[] = [[front - 2, left], [front, left]];
-      if (style.tip === 0) for (let k = 1; k < 12; k++) shape.push([front + long * Math.sin((Math.PI * k) / 12), mid - (base / 2) * Math.cos((Math.PI * k) / 12)]);
-      else shape.push([front + long, mid - (base / 2) * style.tip], [front + long, mid + (base / 2) * style.tip]);
-      shape.push([front, right], [front - 2, right]);
-      parts.push({ outline: new Outline([shape]), level, middle: level * PITCH + PITCH / 2, half: PITCH / 2, margin, bevel: Math.max(style.bevel, Math.min(base / 2, long) * 0.8), wall: style.wall * 0.6, body: false });
-    }
-  }
   // A spine down the top of the body.
   if (style.spine === true && !upright) {
     const top = parts.filter((p) => p.body).at(-1)!;
@@ -694,7 +710,8 @@ export function hullFor(plan: FloorPlan, manifest: Pick<Manifest, "usableTons" |
       const above = bodies[k + 1];
       // The top deck's roof and the bottom one's belly swell towards the middle.
       const swell = crown === 0 ? 0 : w > p.middle ? (above === undefined ? crown : 0) : k === 0 ? crown / 2 : 0;
-      const deep = swell === 0 ? 0 : Math.max(0, Math.min(1, (p.margin - level[k]! - p.bevel * 0.5) / crownSpan));
+      // A rounded hull swells all the way in from its edge, so there is no shoulder where the roof begins.
+      const deep = swell === 0 ? 0 : Math.max(0, Math.min(1, (p.margin - level[k]! - (round === 1 ? p.bevel * 0.5 : 0)) / (round === 1 ? crownSpan : crownSpan + p.bevel * 0.5)));
       const half = p.half + swell * (round === 1 ? deep : deep * (2 - deep));
       if (!stacked || (w > p.middle ? above === undefined : k === 0)) out = Math.min(out, cap(inside, Math.abs(w - p.middle) / half, p.wall));
       if (above === undefined || above.p.level !== p.level + 1 || w < p.middle || w > above.p.middle) continue;
@@ -738,7 +755,6 @@ export function hullFor(plan: FloorPlan, manifest: Pick<Manifest, "usableTons" |
     return [{ shape, own, low, high, lift: plates[0]!.p.lift! }];
   });
   const solid: Field = (away, u, v, w) => bent.reduce((out, wing) => Math.min(out, wing.shape(away, u, v, w - wing.lift(v))), field(away, u, v, w, bodies, fixed));
-  const spot = new Float64Array(3);
   const here = new Float64Array(parts.length);
   const slopeU = new Float64Array(parts.length);
   const slopeV = new Float64Array(parts.length);
@@ -777,11 +793,11 @@ export function hullFor(plan: FloorPlan, manifest: Pick<Manifest, "usableTons" |
   ];
 
   /** The skin of some of the parts, between two heights. */
-  function contour(inside: Field, over: readonly Placed[], bottom: number, roof: number, grid: number, line: number, lift?: (v: number) => number): { positions: Float32Array; normals: Float32Array; heights: Float32Array } {
-    const reach = margin + 1 + (style.rough ?? 0) * 6;
+  function contour(inside: Field, over: readonly Placed[], bottom: number, roof: number, grid: number, line: number, lift?: (v: number) => number, spare = 0): { positions: Float32Array; normals: Float32Array; heights: Float32Array } {
+    const reach = margin + 1 + (style.rough ?? 0) * 6 + spare;
     const boxes = over.map(({ p }) => p.outline.box);
-    const low: [number, number, number] = [Math.min(...boxes.map((b) => b[0])) - reach, Math.min(...boxes.map((b) => b[1])) - reach, bottom];
-    const lofty: [number, number, number] = [Math.max(...boxes.map((b) => b[2])) + reach, Math.max(...boxes.map((b) => b[3])) + reach, roof];
+    const low: [number, number, number] = [Math.min(...boxes.map((b) => b[0])) - reach, Math.min(...boxes.map((b) => b[1])) - reach, bottom - spare];
+    const lofty: [number, number, number] = [Math.max(...boxes.map((b) => b[2])) + reach, Math.max(...boxes.map((b) => b[3])) + reach, roof + spare];
     if (even) {
       const half = Math.max(keel - low[1], lofty[1] - keel);
       [low[1], lofty[1]] = [keel - half, keel + half];
@@ -804,6 +820,15 @@ export function hullFor(plan: FloorPlan, manifest: Pick<Manifest, "usableTons" |
         for (let k = 0; k < nw; k++) values[(k * nv + j) * nu + i] = inside(here, u, v, low[2] + k * step);
       }
     }
+
+    // Parts that run together swell where they meet. A skin that reaches the edge
+    // of what was measured would be cut open there, so then more is measured.
+    const open = values.some((x, at) => {
+      if (x >= 0) return false;
+      const [i, j, k] = [at % nu, Math.floor(at / nu) % nv, Math.floor(at / (nu * nv))];
+      return i < 2 || j < 2 || k < 2 || i === nu - 1 || j === nv - 1 || k === nw - 1;
+    });
+    if (open && spare < 8) return contour(inside, over, bottom, roof, grid, line, lift, spare + 1);
 
     // Dual contouring: a corner in each little cube the skin passes through, put
     // where the faces round it meet, so a sharp edge comes out sharp.
@@ -959,6 +984,7 @@ export function hullFor(plan: FloorPlan, manifest: Pick<Manifest, "usableTons" |
     max,
     winged: bendable,
     splits,
+    ...(nose === undefined ? {} : { nose }),
     liftAt(level, u, v) {
       for (const { p } of others) {
         const [bu0, bv0, bu1, bv1] = p.outline.box;

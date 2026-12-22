@@ -121,6 +121,8 @@ export interface Exterior {
   readonly wings?: number;
   /** Each deck's wings bend by themselves, even where the plan has decks one over the other. */
   readonly split?: boolean;
+  /** How far the nose stands out ahead, as a percentage of the ship's length without it. */
+  readonly nose?: number;
   /** Drawn as the plan has it, rather than made the same on both sides. */
   readonly lopsided?: boolean;
   /** Colours, as "#rrggbb". */
@@ -130,6 +132,8 @@ export interface Exterior {
 
 /** The steepest a wing bends, in degrees. FP 14.4. */
 export const STEEPEST_WING = 60;
+/** The longest a nose is, as a percentage of the ship's length. FP 14.5. */
+export const LONGEST_NOSE = 60;
 
 export interface FloorPlan {
   readonly version: 2;
@@ -587,10 +591,11 @@ function readExterior(raw: unknown): { exterior?: Exterior } {
   if (typeof raw !== "object" || raw === null) return {};
   const it = raw as Record<string, unknown>;
   const colour = (v: unknown): v is string => typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v);
-  const wings = it["wings"];
+  const { wings, nose } = it;
   const exterior: Exterior = {
     ...((HULL_STYLES as readonly unknown[]).includes(it["style"]) ? { style: it["style"] as HullStyle } : {}),
     ...(typeof wings === "number" && Number.isFinite(wings) ? { wings: Math.max(-STEEPEST_WING, Math.min(STEEPEST_WING, wings)) } : {}),
+    ...(typeof nose === "number" && Number.isFinite(nose) ? { nose: Math.max(0, Math.min(LONGEST_NOSE, nose)) } : {}),
     ...(it["split"] === true ? { split: true } : {}),
     ...(it["lopsided"] === true ? { lopsided: true } : {}),
     ...(colour(it["hull"]) ? { hull: it["hull"] } : {}),

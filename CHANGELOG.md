@@ -3,9 +3,9 @@
 The version in [package.json](package.json) is the one number that reaches a
 user. Dates are the day the release was tagged.
 
-## Unreleased
+## 2.6.0 — 2026-12-22
 
-The Floor plan screen, reworked.
+The Floor plan screen, reworked, and an exploration ship.
 
 - **Tools across the top, each with a key.** Select, Room, Corridor, Erase, doors, walls, lifts and stairs are in one bar with pictures, and Undo and Redo with them. Keys (or ?) lists every shortcut. The deck gets the space, and nothing makes it jump about as you work.
 

@@ -182,15 +182,10 @@ describe("the style", () => {
     expect(styles["Subsidised Liner"]).toBe("boxy");
   });
 
-  it("can be none, for no hull at all", () => {
-    expect(hullFor(body(), SHIP, { style: "none", wings: 20 })).toBeUndefined();
-  });
-
   it("is kept with the plan, less anything that makes no sense", () => {
     const kept = { style: "angular", wings: 30, split: true, lopsided: true, hull: "#aabbcc", stripe: "#112233" } as const;
     expect(readPlan({ ...body(), exterior: kept })?.exterior).toEqual(kept);
     expect(readPlan({ ...body(), exterior: { style: "plaid", wings: 400, hull: "red" } })?.exterior).toEqual({ wings: 60 });
-    expect(readPlan({ ...body(), exterior: { style: "none" } })?.exterior).toEqual({ style: "none" });
     expect(readPlan({ ...body(), exterior: { style: "plaid" } })).not.toHaveProperty("exterior");
   });
 

@@ -257,7 +257,7 @@ export function renderModel(holder: HTMLElement, host: Pick<FloorPlanHost, "mani
     view.refresh();
   };
   const styles = el("select", { title: "How the hull is shaped round the floor plan" });
-  styles.addEventListener("change", () => choose({ style: styles.value === "" ? undefined : (styles.value as HullStyle | "none") }));
+  styles.addEventListener("change", () => choose({ style: styles.value === "" ? undefined : (styles.value as HullStyle) }));
   const bend = el("input", { type: "range", min: String(-STEEPEST_WING), max: String(STEEPEST_WING), step: "2" });
   const bendText = el("span");
   bend.addEventListener("input", () => (bendText.textContent = degrees(Number(bend.value))));
@@ -278,20 +278,15 @@ export function renderModel(holder: HTMLElement, host: Pick<FloorPlanHost, "mani
 
   const outsideTab = button("Exterior", "The ship from outside", () => show(true));
   const insideTab = button("Decks", "The decks, with the hull off", () => show(false));
-  const shape = el(
-    "div",
-    {},
-    wingRow,
-    splitRow,
-    el("label", { className: "md-tick", title: "Off, the hull follows the plan exactly on each side" }, evenly, "Same on both sides"),
-    el("div", { className: "md-row" }, el("label", { className: "md-colour" }, hullColour, "Hull"), el("label", { className: "md-colour" }, stripeColour, "Stripe"), button("Reset", "Back to the style's own colours", () => choose({ hull: undefined, stripe: undefined }))),
-  );
   const outsideControls = el(
     "div",
     {},
     el("h2", {}, "Hull"),
     el("label", { className: "md-slider" }, "Style", styles),
-    shape,
+    wingRow,
+    splitRow,
+    el("label", { className: "md-tick", title: "Off, the hull follows the plan exactly on each side" }, evenly, "Same on both sides"),
+    el("div", { className: "md-row" }, el("label", { className: "md-colour" }, hullColour, "Hull"), el("label", { className: "md-colour" }, stripeColour, "Stripe"), button("Reset", "Back to the style's own colours", () => choose({ hull: undefined, stripe: undefined }))),
   );
   const side = el(
     "aside",
@@ -350,10 +345,9 @@ export function renderModel(holder: HTMLElement, host: Pick<FloorPlanHost, "mani
     const { plan, manifest } = host;
     const chosen = plan.exterior ?? {};
     const own = styleFor(manifest);
-    shape.hidden = chosen.style === "none";
-    styles.replaceChildren(el("option", { value: "", textContent: `From the design (${STYLE_NAMES[own]})` }), ...HULL_STYLES.map((s) => el("option", { value: s, textContent: STYLE_NAMES[s] })), el("option", { value: "none", textContent: "None" }));
+    styles.replaceChildren(el("option", { value: "", textContent: `From the design (${STYLE_NAMES[own]})` }), ...HULL_STYLES.map((s) => el("option", { value: s, textContent: STYLE_NAMES[s] })));
     styles.value = chosen.style ?? "";
-    const paint = { ...paintFor(manifest, chosen.style === undefined || chosen.style === "none" ? own : chosen.style), ...chosen };
+    const paint = { ...paintFor(manifest, chosen.style ?? own), ...chosen };
     hullColour.value = paint.hull;
     stripeColour.value = paint.stripe;
     evenly.checked = chosen.lopsided !== true;
@@ -721,19 +715,16 @@ export function renderModel(holder: HTMLElement, host: Pick<FloorPlanHost, "mani
     refresh() {
       const { plan, manifest } = host;
       const empty = plan.decks.every((d) => Object.keys(d.cells).length === 0);
-      const bare = exterior && !empty && plan.exterior?.style === "none";
-      message.hidden = !empty && !bare;
-      message.textContent = bare
-        ? "No hull is made for this ship, so TravellerOne shows its own model of it. Pick a style to make one."
-        : "Nothing is laid out yet. Draw the ship on the Floor plan screen, or use Suggest layout there, and it stands up here.";
-      exportButton.disabled = empty || bare;
+      message.hidden = !empty;
+      message.textContent = "Nothing is laid out yet. Draw the ship on the Floor plan screen, or use Suggest layout there, and it stands up here.";
+      exportButton.disabled = empty;
       if (exterior) {
         drawControls();
         drawDeckList();
         if (outsideOf?.plan === plan && outsideOf.manifest === manifest) putOutside();
         else {
           // It takes a second or so, so the page says what it is doing first.
-          if (!empty && !bare) {
+          if (!empty) {
             message.hidden = false;
             message.textContent = "Shaping the hull…";
           }
@@ -748,7 +739,7 @@ export function renderModel(holder: HTMLElement, host: Pick<FloorPlanHost, "mani
             }
             try {
               outside = buildExterior(plan, manifest);
-              message.hidden = !empty && !bare;
+              message.hidden = !empty;
             } catch (error) {
               console.error(error);
               message.textContent = "The hull could not be built.";

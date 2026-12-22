@@ -9,7 +9,7 @@ user. Dates are the day the release was tagged.
 
 - **Look inside it.** Decks takes the hull off: every deck with its walls, doors and turrets, stacked in place with the lift shafts between them. Turn it, zoom in, pull the decks apart, lower the walls, or show one deck on its own; point at a room for its name and size. If a ship counts its decks from the keel, a button turns the stack over, and the ship remembers it. Export GLB saves the ship or its decks, in metres, for Blender and other 3D software.
 
-- **TravellerOne shows the look you choose.** Pick a style, wings or colours for a ship here and the game gives her that hull, with no model to build. Pick None and the game keeps its own model of her.
+- **TravellerOne shows the look you choose.** Pick a style for a ship here and the game gives her that hull, wings, colours and all, with no model to build. Leave it at From the design and the game keeps its own model of her, if it has one.
 
 ## 2.4.0 — 2026-12-21
 

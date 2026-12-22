@@ -144,7 +144,7 @@ export interface Outside {
   dispose(): void;
 }
 
-/** The whole ship from outside, or nothing when nothing is laid out or she is to have no hull. `detail` is hullFor's. */
+/** The whole ship from outside, or nothing when nothing is laid out. `detail` is hullFor's. */
 export function buildExterior(plan: FloorPlan, manifest: Manifest, detail = 1): Outside | undefined {
   const hull = hullFor(plan, manifest, plan.exterior, detail);
   if (hull === undefined) return undefined;

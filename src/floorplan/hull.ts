@@ -409,7 +409,7 @@ export function hullFor(plan: FloorPlan, manifest: Pick<Manifest, "usableTons" |
       cells.push({ level, deck, u: hx * cx + hy * cy, v: -hy * cx + hx * cy, key: baseKey(owner) });
     }
   }
-  if (cells.length === 0 || exterior.style === "none") return undefined;
+  if (cells.length === 0) return undefined;
   const levels = plan.decks.length;
   const name = exterior.style ?? styleFor(manifest);
   const style = STYLES[name];

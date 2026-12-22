@@ -391,8 +391,12 @@ const WING_REACH = 2;
 const lumps = (u: number, v: number, w: number) =>
   (Math.sin(u * 0.33 + v * 0.21 + 1.7) * Math.cos(v * 0.37 - w * 0.3) + Math.sin(w * 0.7 + u * 0.27) * Math.cos(u * 0.51 - v * 0.63 + 0.6) * 0.7 + Math.sin(u * 1.1 + w * 0.9) * Math.sin(v * 1.2 - w * 0.6) * 0.3) / 1.6;
 
-/** A hull for the plan, or nothing when there is nothing laid out. */
-export function hullFor(plan: FloorPlan, manifest: Pick<Manifest, "usableTons" | "configuration" | "components">, exterior: Exterior = plan.exterior ?? {}): Hull | undefined {
+/**
+ * A hull for the plan, or nothing when there is nothing laid out. `detail`
+ * scales how finely it is measured: less than 1 is quicker and has fewer faces.
+ */
+export function hullFor(plan: FloorPlan, manifest: Pick<Manifest, "usableTons" | "configuration" | "components">, exterior: Exterior = plan.exterior ?? {}, detail = 1): Hull | undefined {
+  const points = GRID * detail;
   const [hx, hy] = heading(plan);
   const cells: ShipCell[] = [];
   for (const [deck, d] of plan.decks.entries()) {
@@ -465,7 +469,7 @@ export function hullFor(plan: FloorPlan, manifest: Pick<Manifest, "usableTons" |
   };
 
   // An edge thinner than the grid the skin is found on would come out ragged.
-  const grain = Math.max(0.22, Math.cbrt(((u1 - u0 + 8) * (halfHigh * 2 * CELL - 4) * (levels * PITCH + 6)) / GRID));
+  const grain = Math.max(0.22, Math.cbrt(((u1 - u0 + 8) * (halfHigh * 2 * CELL - 4) * (levels * PITCH + 6)) / points));
   const parts: Part[] = [];
   const widest = { level: 0, squares: 0 };
   const isFuel = Array.from({ length: levels }, (_, level) => picture((c) => c.level === level && c.key === FUEL));
@@ -698,12 +702,12 @@ export function hullFor(plan: FloorPlan, manifest: Pick<Manifest, "usableTons" |
   const fixed = others.filter(({ p }) => p.lift === undefined);
   const line = widest.level * PITCH + PITCH / 2;
   const pieces = [
-    contour((away, u, v, w) => field(away, u, v, w, bodies, fixed, false), [...bodies, ...fixed], -1.2 - style.crown / 2 - (style.rough ?? 0) * 3, levels * PITCH + 1.4 + style.crown + (style.rough ?? 0) * 3, GRID, line),
+    contour((away, u, v, w) => field(away, u, v, w, bodies, fixed, false), [...bodies, ...fixed], -1.2 - style.crown / 2 - (style.rough ?? 0) * 3, levels * PITCH + 1.4 + style.crown + (style.rough ?? 0) * 3, points, line),
     ...bentLevels.map((level) => {
       const own = others.filter(({ p }) => p.level === level && p.lift !== undefined);
       const middle = own[0]!.p.middle;
       const wing = own.find(({ p }) => p.thin !== undefined)!.p;
-      return contour((away, u, v, w) => field(away, u, v, w, [], own, false), own, middle - 1.6, middle + 1.6, GRID / 3, middle, wing.lift);
+      return contour((away, u, v, w) => field(away, u, v, w, [], own, false), own, middle - 1.6, middle + 1.6, points / 3, middle, wing.lift);
     }),
   ];
 

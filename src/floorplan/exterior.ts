@@ -28,6 +28,7 @@ import type { Hull, ShipCell, Vec3 } from "./hull";
 import { heavilyArmed, hullFor, PITCH } from "./hull";
 import type { Manifest } from "./manifest";
 import type { FloorPlan, HullStyle } from "./plan";
+import { drawPanels, PANEL_PIXELS } from "./panels";
 import { CELL } from "./plan";
 import { mounts } from "./solid";
 
@@ -48,29 +49,11 @@ export function paintFor(manifest: Manifest, style: HullStyle): { hull: string; 
 /** Half the width of the line painted round the ship, in squares. */
 const LINE = 0.13;
 
-/** Faint panel seams, laid over the hull and multiplied into its colour. */
-function panels(): CanvasTexture {
-  const size = 512;
-  const canvas = Object.assign(document.createElement("canvas"), { width: size, height: size });
-  const g = canvas.getContext("2d")!;
-  g.fillStyle = "#fff";
-  g.fillRect(0, 0, size, size);
-  // The same every time, so a ship looks the same each time it is opened.
-  let seed = 7;
-  const next = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  const rows = 8;
-  for (let r = 0; r < rows; r++) {
-    for (let at = r % 2 === 0 ? 0 : -48; at < size; ) {
-      const long = 64 + Math.floor(next() * 3) * 32;
-      const shade = next() < 0.09 ? 212 : 230 + Math.floor(next() * 26);
-      g.fillStyle = `rgb(${shade},${shade},${shade})`;
-      g.fillRect(at, (r * size) / rows, long, size / rows);
-      g.strokeStyle = "rgba(60,66,78,0.5)";
-      g.lineWidth = 1.5;
-      g.strokeRect(at, (r * size) / rows, long, size / rows);
-      at += long;
-    }
-  }
+/** The panels as a picture, or nothing where there is no canvas to paint one on. */
+function panels(): CanvasTexture | null {
+  if (typeof document === "undefined") return null;
+  const canvas = Object.assign(document.createElement("canvas"), { width: PANEL_PIXELS, height: PANEL_PIXELS });
+  drawPanels(canvas.getContext("2d")!);
   const texture = new CanvasTexture(canvas);
   texture.wrapS = texture.wrapT = RepeatWrapping;
   texture.colorSpace = SRGBColorSpace;
@@ -161,9 +144,9 @@ export interface Outside {
   dispose(): void;
 }
 
-/** The whole ship from outside, or nothing when nothing is laid out. */
-export function buildExterior(plan: FloorPlan, manifest: Manifest): Outside | undefined {
-  const hull = hullFor(plan, manifest);
+/** The whole ship from outside, or nothing when nothing is laid out. `detail` is hullFor's. */
+export function buildExterior(plan: FloorPlan, manifest: Manifest, detail = 1): Outside | undefined {
+  const hull = hullFor(plan, manifest, plan.exterior, detail);
   if (hull === undefined) return undefined;
   const { cells, keel, style } = hull;
   const root = new Group();
@@ -210,9 +193,12 @@ export function buildExterior(plan: FloorPlan, manifest: Manifest): Outside | un
    * rectangle's middle, `along` and `over` its two sides, `way` the lines.
    */
   const patches = new Map<Paint, Skin>();
+  // A coarser skin has flatter faces, which would come up through a patch between its corners.
+  const clear = detail < 1 ? 0.045 : 0;
+  const fine = detail < 1 ? 0.3 : 0.45;
   const patch = (what: Paint, at: Vec3, along: Vec3, wide: number, over: Vec3, high: number, way: Vec3, off = 0.03, deep = Infinity): boolean => {
-    const across = Math.max(1, Math.ceil(wide / 0.45));
-    const down = Math.max(1, Math.ceil(high / 0.45));
+    const across = Math.max(1, Math.ceil(wide / fine));
+    const down = Math.max(1, Math.ceil(high / fine));
     const grid: { p: Vec3; n: Vec3 }[] = [];
     for (let j = 0; j <= down; j++) {
       for (let i = 0; i <= across; i++) {
@@ -225,7 +211,7 @@ export function buildExterior(plan: FloorPlan, manifest: Manifest): Outside | un
         if (Math.abs([0, 1, 2].reduce((sum, d) => sum + (hit.at[d]! - p[d]!) * way[d]!, 0)) > deep) return false;
         // Nothing hangs off an edge.
         if ([0, 1, 2].reduce((sum, d) => sum - hit.facing[d]! * way[d]!, 0) < 0.12) return false;
-        grid.push({ p: hit.at.map((x, d) => x + hit.facing[d]! * off) as unknown as Vec3, n: hit.facing });
+        grid.push({ p: hit.at.map((x, d) => x + hit.facing[d]! * (off + clear)) as unknown as Vec3, n: hit.facing });
       }
     }
     // One corner much further in than the next means the patch has gone over a step.
@@ -489,7 +475,7 @@ export function buildExterior(plan: FloorPlan, manifest: Manifest): Outside | un
       root.traverse((o) => {
         if (o instanceof Mesh) (o.geometry as BufferGeometry).dispose();
       });
-      seams.dispose();
+      seams?.dispose();
       for (const m of Object.values(made)) m.dispose();
     },
   };

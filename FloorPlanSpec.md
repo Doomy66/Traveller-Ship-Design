@@ -241,3 +241,5 @@ These were settled by default when the first version was built, and any of them 
 14.6 **Colours.** A hull colour, with a darker belly, and a line round the ship: blue, or red for one with a barbette or anything bigger. Industrial hulls are ochre and asteroids are bare rock. Both colours can be changed.
 
 14.7 The style, the bend, the colours and whether the sides match are saved with the plan as `exterior`, holding only what the owner has chosen.
+
+14.8 **For a game.** `shipMesh(plan, manifest)` in `shipmesh.ts` gives the same ship as bare numbers for an engine of its own: hull plates, fittings and lights, each one list of triangles with its colours. It is in metres, with x to starboard, y up and z ahead, and is measured more coarsely than the designer's so several can be shown at once. It needs no page, so it can run in a worker. `drawPanels` in `panels.ts` paints the seams laid over the plates. TravellerOne reads both, and gives a ship whose plan has an `exterior` (FP 14.7) this hull in place of its own model.

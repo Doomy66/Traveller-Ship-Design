@@ -1,7 +1,7 @@
 {
   "name": "Farstrider Scout",
   "tl": 15,
-  "notes": "A four-hundred-ton TL15 explorer for charting systems beyond the edge of the maps. A customised Jump 4 drive with a parsec of fuel in hand, Thrust 3 and a streamlined hull let it land wherever it finds something worth a closer look. Advanced sensors with enhanced signal processing, mineral detection, a life scanner with its analysis suite, twenty probe drones and three laboratories serve 2-4 scientists alongside a crew of six. It refines its own fuel, carries an air/raft for surface survey, and has light bonded armour and a two turrets for the unexpected.",
+  "notes": "A four-hundred-ton TL15 explorer for charting systems beyond the edge of the maps. A customised Jump 4 drive with a parsec of fuel in hand, Thrust 3 and a streamlined hull let it land wherever it finds something worth a closer look. Advanced sensors with enhanced signal processing, mineral detection, a life scanner with its analysis suite, twenty probe drones and two laboratories serve 2-4 scientists alongside a crew of seven. It refines its own fuel, carries an air/raft for surface survey, and has light bonded armour and two turrets for the unexpected.",
   "hull": {
     "tons": 400,
     "configuration": "streamlined"

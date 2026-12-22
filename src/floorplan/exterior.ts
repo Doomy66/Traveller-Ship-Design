@@ -190,16 +190,14 @@ export function buildExterior(plan: FloorPlan, manifest: Manifest, detail = 1): 
 
   /**
    * A patch lying on the skin where a rectangle of lines meets it. `at` is the
-   * rectangle's middle, `along` and `over` its two sides, `way` the lines.
+   * rectangle's middle, `along` and `over` its two sides, `way` the lines, each
+   * along an axis. It is cut out of the skin itself, so it bends where that does.
    */
   const patches = new Map<Paint, Skin>();
-  // A coarser skin has flatter faces, which would come up through a patch between its corners.
-  const clear = detail < 1 ? 0.045 : 0;
-  const fine = detail < 1 ? 0.3 : 0.45;
   const patch = (what: Paint, at: Vec3, along: Vec3, wide: number, over: Vec3, high: number, way: Vec3, off = 0.03, deep = Infinity): boolean => {
-    const across = Math.max(1, Math.ceil(wide / fine));
-    const down = Math.max(1, Math.ceil(high / fine));
-    const grid: { p: Vec3; n: Vec3 }[] = [];
+    const across = Math.max(1, Math.ceil(wide / 0.45));
+    const down = Math.max(1, Math.ceil(high / 0.45));
+    const depth: number[] = [];
     for (let j = 0; j <= down; j++) {
       for (let i = 0; i <= across; i++) {
         const [s, t] = [(i / across - 0.5) * wide, (j / down - 0.5) * high];
@@ -211,20 +209,46 @@ export function buildExterior(plan: FloorPlan, manifest: Manifest, detail = 1): 
         if (Math.abs([0, 1, 2].reduce((sum, d) => sum + (hit.at[d]! - p[d]!) * way[d]!, 0)) > deep) return false;
         // Nothing hangs off an edge.
         if ([0, 1, 2].reduce((sum, d) => sum - hit.facing[d]! * way[d]!, 0) < 0.12) return false;
-        grid.push({ p: hit.at.map((x, d) => x + hit.facing[d]! * (off + clear)) as unknown as Vec3, n: hit.facing });
+        depth.push(hit.at[0] * way[0] + hit.at[1] * way[1] + hit.at[2] * way[2]);
       }
     }
     // One corner much further in than the next means the patch has gone over a step.
-    const depth = grid.map(({ p }) => p[0] * way[0] + p[1] * way[1] + p[2] * way[2]);
     if (Math.max(...depth) - Math.min(...depth) > Math.max(wide, high) * 1.3 + 0.3) return false;
     const skin = patches.get(what) ?? new Skin();
     patches.set(what, skin);
-    for (let j = 0; j < down; j++) {
-      for (let i = 0; i < across; i++) {
-        const q = [j * (across + 1) + i, j * (across + 1) + i + 1, (j + 1) * (across + 1) + i + 1, (j + 1) * (across + 1) + i] as const;
-        for (const k of [q[0], q[1], q[2], q[0], q[2], q[3]]) {
-          skin.position.push(...grid[k]!.p);
-          skin.normal.push(...grid[k]!.n);
+    // The box to cut out: the rectangle, as deep as the skin was found to be.
+    const [near, far] = [Math.min(...depth) - 0.2, Math.max(...depth) + 0.2];
+    const box = [0, 1, 2].map((d) => {
+      if (way[d] !== 0) return way[d]! > 0 ? ([near, far] as const) : ([-far, -near] as const);
+      const half = (Math.abs(along[d]!) * wide + Math.abs(over[d]!) * high) / 2;
+      return [at[d]! - half, at[d]! + half] as const;
+    });
+    const { positions, normals } = hull;
+    for (let t = 0; t < positions.length; t += 9) {
+      const outside = box.some(([low, high], d) => {
+        const [a, b, c] = [positions[t + d]!, positions[t + 3 + d]!, positions[t + 6 + d]!];
+        return (a < low && b < low && c < low) || (a > high && b > high && c > high);
+      });
+      if (outside) continue;
+      let shape = [0, 3, 6].map((k) => [positions, normals].flatMap((list) => [0, 1, 2].map((d) => list[t + k + d]!)));
+      // Not the far side of something thin.
+      if (shape.reduce((sum, c) => sum + c[3]! * way[0] + c[4]! * way[1] + c[5]! * way[2], 0) >= 0) continue;
+      box.forEach(([low, high], d) => {
+        for (const [edge, sign] of [[low, 1], [high, -1]] as const) {
+          const kept: number[][] = [];
+          shape.forEach((a, i) => {
+            const b = shape[(i + 1) % shape.length]!;
+            const [da, db] = [(a[d]! - edge) * sign, (b[d]! - edge) * sign];
+            if (da >= 0) kept.push(a);
+            if (da >= 0 !== db >= 0) kept.push(a.map((x, k) => x + ((b[k]! - x) * da) / (da - db)));
+          });
+          shape = kept;
+        }
+      });
+      for (let k = 1; k + 1 < shape.length; k++) {
+        for (const c of [shape[0]!, shape[k]!, shape[k + 1]!]) {
+          skin.position.push(c[0]! + c[3]! * off, c[1]! + c[4]! * off, c[2]! + c[5]! * off);
+          skin.normal.push(c[3]!, c[4]!, c[5]!);
         }
       }
     }

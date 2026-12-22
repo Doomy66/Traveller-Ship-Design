@@ -23,6 +23,8 @@ The Floor plan screen, reworked.
 
 - **Room names you can read.** They stay the same size as you zoom, and go on two lines or up the page in a narrow room, on paper too.
 
+- **A new ship: the Farstrider Scout.** A 400-ton TL15 exploration vessel under Original designs, jump 4 with a parsec of fuel in hand, with survey sensors, probe drones and laboratories, and a two-deck floor plan.
+
 ## 2.5.0 — 2026-12-22
 
 Ships in 3D, made from their floor plans.

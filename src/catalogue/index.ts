@@ -36,6 +36,7 @@ const CORE = new Set(["Seeker-Mining-Ship-Core.ship"]);
 
 /** Designed from scratch in this designer rather than taken from a source. */
 const ORIGINAL = new Set([
+  "Farstrider-Scout.ship",
   "FOO3.ship",
   "Gremlin-Strike-Boat.ship",
   "Maul-class-Bombardment-Ship.ship",

@@ -333,6 +333,8 @@ interface Part {
   readonly wall: number;
   /** Body parts on neighbouring decks run into one another. */
   readonly body: boolean;
+  /** Noses on neighbouring decks do too, into the one nose. */
+  readonly nose?: { readonly front: number; readonly tip: number };
   /** How high its middle is lifted at a distance across the ship, and how much thinner it is there. */
   readonly lift?: (v: number) => number;
   readonly thin?: (v: number) => number;
@@ -567,7 +569,7 @@ export function hullFor(plan: FloorPlan, manifest: Pick<Manifest, "usableTons" |
 
   /** A nose ahead of a deck that reaches as far forward as any, where it ends square. FP 14.5. */
   let nose: number | undefined;
-  const noseOf = (level: number, root: number): { readonly shape: Point[]; readonly bevel: number } | undefined => {
+  const noseOf = (level: number, root: number): { readonly shape: Point[]; readonly bevel: number; readonly front: number; readonly tip: number } | undefined => {
     if (upright) return undefined;
     const front = most((c) => c.u, cells.filter((c) => c.level === level && Math.abs(c.v - keel) <= root));
     if (front < u1 - 2.5) return undefined;
@@ -585,7 +587,7 @@ export function hullFor(plan: FloorPlan, manifest: Pick<Manifest, "usableTons" |
     if (style.tip === 0) for (let k = 1; k < 12; k++) shape.push([front + long * Math.sin((Math.PI * k) / 12), mid - (base / 2) * Math.cos((Math.PI * k) / 12)]);
     else shape.push([front + long, mid - (base / 2) * style.tip], [front + long, mid + (base / 2) * style.tip]);
     shape.push([front, right], [front - 2, right]);
-    return { shape, bevel: Math.max(style.bevel, Math.min(base / 2, long) * 0.8) };
+    return { shape, bevel: Math.max(style.bevel, Math.min(base / 2, long) * 0.8), front, tip: front + long };
   };
 
   for (let level = 0; level < levels; level++) {
@@ -622,7 +624,7 @@ export function hullFor(plan: FloorPlan, manifest: Pick<Manifest, "usableTons" |
         outline = new Outline([wrapped(corners).map(([i, j]): Point => [originU + i * CELL, originV + j * CELL])]);
       } else outline = outlined(body, style.close);
       if (outline !== undefined) parts.push({ outline, level, middle, half: PITCH / 2, margin, bevel: style.bevel, wall: style.wall, body: true });
-      if (outline !== undefined && ahead !== undefined && style.round === 1) parts.push({ outline: new Outline([ahead.shape]), level, middle, half: PITCH / 2, margin, bevel: ahead.bevel, wall: style.wall * 0.6, body: false });
+      if (outline !== undefined && ahead !== undefined && style.round === 1) parts.push({ outline: new Outline([ahead.shape]), level, middle, half: PITCH / 2, margin, bevel: ahead.bevel, wall: style.wall * 0.6, body: false, nose: ahead });
     }
     if (winged) {
       const wing = all.where((_, j) => Math.abs(across(j)) > root - 3);
@@ -658,7 +660,18 @@ export function hullFor(plan: FloorPlan, manifest: Pick<Manifest, "usableTons" |
   // ---------------------------------------------------------------- the field
 
   const bodies = parts.map((p, at) => ({ p, at })).filter(({ p }) => p.body).sort((a, b) => a.p.level - b.p.level);
-  const others = parts.map((p, at) => ({ p, at })).filter(({ p }) => !p.body);
+  const others = parts.map((p, at) => ({ p, at })).filter(({ p }) => !p.body && p.nose === undefined);
+  // Decks one over the other share one nose, brought down to the height of a single deck at its tip. FP 14.5.
+  const noses: { readonly decks: Placed[]; middle: number; front: number; tip: number }[] = [];
+  for (const [at, p] of parts.entries()) {
+    if (p.nose === undefined) continue;
+    const under = noses.at(-1);
+    if (under === undefined || under.decks.at(-1)!.p.level !== p.level - 1) noses.push({ decks: [{ p, at }], middle: p.middle, ...p.nose });
+    else {
+      under.decks.push({ p, at });
+      Object.assign(under, { middle: (under.decks[0]!.p.middle + p.middle) / 2, front: Math.max(under.front, p.nose.front), tip: Math.max(under.tip, p.nose.tip) });
+    }
+  }
   const { round, blend, lean, crown } = style;
   /** Squares in from the edge at which the roof is at its highest. */
   const crownSpan = (() => {
@@ -709,7 +722,7 @@ export function hullFor(plan: FloorPlan, manifest: Pick<Manifest, "usableTons" |
       const inside = (level[k]! - p.margin) / p.bevel;
       const above = bodies[k + 1];
       // The top deck's roof and the bottom one's belly swell towards the middle.
-      const swell = crown === 0 ? 0 : w > p.middle ? (above === undefined ? crown : 0) : k === 0 ? crown / 2 : 0;
+      const swell = crown === 0 || p.nose !== undefined ? 0 : w > p.middle ? (above === undefined ? crown : 0) : k === 0 ? crown / 2 : 0;
       // A rounded hull swells all the way in from its edge, so there is no shoulder where the roof begins.
       const deep = swell === 0 ? 0 : Math.max(0, Math.min(1, (p.margin - level[k]! - (round === 1 ? p.bevel * 0.5 : 0)) / (round === 1 ? crownSpan : crownSpan + p.bevel * 0.5)));
       const half = p.half + swell * (round === 1 ? deep : deep * (2 - deep));
@@ -738,7 +751,8 @@ export function hullFor(plan: FloorPlan, manifest: Pick<Manifest, "usableTons" |
     return style.rough === undefined ? out : out + lumps(u, v, w) * style.rough;
   };
 
-  const every = [...bodies, ...others];
+  const bows = noses.flatMap((n) => n.decks);
+  const every = [...bodies, ...bows, ...others];
   type Field = (away: ArrayLike<number>, u: number, v: number, w: number) => number;
   const fixed = others.filter(({ p }) => p.lift === undefined);
   // Bent wings are found flat, each by itself, and bent afterwards: a thin
@@ -754,7 +768,17 @@ export function hullFor(plan: FloorPlan, manifest: Pick<Manifest, "usableTons" |
     const shape: Field = (away, u, v, w) => field(away, u, v, w, decks, rest);
     return [{ shape, own, low, high, lift: plates[0]!.p.lift! }];
   });
-  const solid: Field = (away, u, v, w) => bent.reduce((out, wing) => Math.min(out, wing.shape(away, u, v, w - wing.lift(v))), field(away, u, v, w, bodies, fixed));
+  /** Where a height on a nose was before it was brought down towards its tip. */
+  const untapered = ({ decks, middle, front, tip }: (typeof noses)[number], u: number, w: number) => {
+    const along = Math.max(0, Math.min(1, (u - front) / (tip - front)));
+    return middle + (w - middle) / (1 - (1 - 1 / decks.length) * along);
+  };
+  const middle: Field = (away, u, v, w) => {
+    let out = field(away, u, v, w, bodies, fixed);
+    for (const nose of noses) out = Math.min(out, field(away, u, v, untapered(nose, u, w), nose.decks, []));
+    return out;
+  };
+  const solid: Field = (away, u, v, w) => bent.reduce((out, wing) => Math.min(out, wing.shape(away, u, v, w - wing.lift(v))), middle(away, u, v, w));
   const here = new Float64Array(parts.length);
   const slopeU = new Float64Array(parts.length);
   const slopeV = new Float64Array(parts.length);
@@ -784,7 +808,7 @@ export function hullFor(plan: FloorPlan, manifest: Pick<Manifest, "usableTons" |
 
   const line = widest.level * PITCH + PITCH / 2;
   const pieces = [
-    contour((away, u, v, w) => field(away, u, v, w, bodies, fixed), [...bodies, ...fixed], -1.2 - style.crown / 2 - (style.rough ?? 0) * 3, levels * PITCH + 1.4 + style.crown + (style.rough ?? 0) * 3, points, line),
+    contour(middle, [...bodies, ...bows, ...fixed], -1.2 - style.crown / 2 - (style.rough ?? 0) * 3, levels * PITCH + 1.4 + style.crown + (style.rough ?? 0) * 3, points, line),
     ...bent.map(({ shape, own, low, high, lift }) => {
       const [bottom, roof] = [low * PITCH + PITCH / 2, high * PITCH + PITCH / 2];
       const spare = low === high ? 0 : style.crown;
@@ -898,7 +922,12 @@ export function hullFor(plan: FloorPlan, manifest: Pick<Manifest, "usableTons" |
     }
 
     // Painted by where it was, then bent.
-    const heightOf = Float32Array.from({ length: points.length / 3 }, (_, i) => points[i * 3 + 2]! - line);
+    const heightOf = Float32Array.from({ length: points.length / 3 }, (_, i) => {
+      const [u, w] = [points[i * 3]!, points[i * 3 + 2]!];
+      // The painted line follows a nose down to its tip.
+      const nose = lift === undefined ? noses.find(({ decks }) => line > decks[0]!.p.middle - PITCH && line < decks.at(-1)!.p.middle + PITCH) : undefined;
+      return (nose === undefined ? w : untapered(nose, u, w)) - line;
+    });
     if (lift !== undefined) for (let i = 0; i < points.length; i += 3) points[i + 2]! += lift(points[i + 1]!);
 
     const triangles: number[] = [];

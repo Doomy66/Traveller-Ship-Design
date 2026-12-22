@@ -117,6 +117,30 @@ describe("the nose", () => {
     expect(hull(body(), { style: "boxy" }).nose).toBe(0);
     expect(hull(body(), { style: "smooth" }).nose).toBeGreaterThan(10);
   });
+
+  it("is one nose for all the decks that reach the bow", () => {
+    let plan = body();
+    plan = { ...plan, decks: [...plan.decks, { ...plan.decks[0]!, name: "Lower" }] };
+    for (const style of ["angular", "dart"] as const) {
+      const h = hullFor(plan, SHIP, { style }, 0.3)!;
+      expect(h.nose).toBeGreaterThan(5);
+      const one = hullFor(body(), SHIP, { style }, 0.3)!;
+      expect(h.max[0]).toBeCloseTo(one.max[0], 0);
+      expect(holes(h)).toBe(0);
+      // Straight up through the middle of the nose, there is skin below and above and no gap between.
+      for (const share of [0.3, 0.6]) {
+        const u = h.max[0] * share;
+        let faces = 0;
+        for (let i = 0; i < h.positions.length; i += 9) {
+          const at = (k: number) => [h.positions[i + k * 3]! - u, h.positions[i + k * 3 + 1]! - h.keel - 0.013] as const;
+          const [a, b, c] = [at(0), at(1), at(2)];
+          const sides = [a[0] * b[1] - a[1] * b[0], b[0] * c[1] - b[1] * c[0], c[0] * a[1] - c[1] * a[0]];
+          if (sides.every((x) => x > 0) || sides.every((x) => x < 0)) faces++;
+        }
+        expect([style, faces]).toEqual([style, 2]);
+      }
+    }
+  });
 });
 
 describe("wings", () => {

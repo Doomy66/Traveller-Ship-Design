@@ -6053,179 +6053,179 @@
       },
       {
         "kind": "symbol",
+        "rotation": 90,
         "deck": 1,
         "x": 20,
         "y": 11,
-        "rotation": 90,
         "symbol": "sheet-elevator-double"
       },
       {
         "kind": "iris",
+        "edge": "w",
         "deck": 0,
         "x": 19,
-        "y": -5,
-        "edge": "w"
+        "y": -5
       },
       {
         "kind": "iris",
+        "edge": "n",
         "deck": 0,
         "x": 19,
-        "y": -6,
-        "edge": "n"
+        "y": -6
       },
       {
         "kind": "iris",
+        "edge": "n",
         "deck": 0,
         "x": 19,
-        "y": -4,
-        "edge": "n"
+        "y": -4
       },
       {
         "kind": "iris",
+        "edge": "n",
         "deck": 0,
         "x": 19,
-        "y": 25,
-        "edge": "n"
+        "y": 25
       },
       {
         "kind": "iris",
+        "edge": "n",
         "deck": 0,
         "x": 19,
-        "y": 27,
-        "edge": "n"
+        "y": 27
       },
       {
         "kind": "iris",
+        "edge": "w",
         "deck": 0,
         "x": 19,
-        "y": 21,
-        "edge": "w"
+        "y": 21
       },
       {
         "kind": "iris",
+        "edge": "w",
         "deck": 0,
         "x": 19,
-        "y": 18,
-        "edge": "w"
+        "y": 18
       },
       {
         "kind": "iris",
+        "edge": "w",
         "deck": 0,
         "x": 19,
-        "y": 2,
-        "edge": "w"
+        "y": 2
       },
       {
         "kind": "iris",
+        "edge": "w",
         "deck": 0,
         "x": 19,
-        "y": -1,
-        "edge": "w"
+        "y": -1
       },
       {
         "kind": "iris",
+        "edge": "w",
         "deck": 0,
         "x": 19,
-        "y": 25,
-        "edge": "w"
+        "y": 25
       },
       {
         "kind": "door",
+        "edge": "n",
         "deck": 1,
         "x": 21,
-        "y": 11,
-        "edge": "n"
+        "y": 11
       },
       {
         "kind": "door",
+        "edge": "n",
         "deck": 1,
         "x": 19,
-        "y": 13,
-        "edge": "n"
+        "y": 13
       },
       {
         "kind": "door",
+        "edge": "n",
         "deck": 0,
         "x": 25,
-        "y": 17,
-        "edge": "n"
+        "y": 17
       },
       {
         "kind": "iris",
+        "edge": "w",
         "deck": 0,
         "x": 31,
-        "y": 10,
-        "edge": "w"
+        "y": 10
       },
       {
         "kind": "iris",
+        "edge": "n",
         "deck": 0,
         "x": 29,
-        "y": 11,
-        "edge": "n"
+        "y": 11
       },
       {
         "kind": "iris",
+        "edge": "w",
         "deck": 0,
         "x": 31,
-        "y": 16,
-        "edge": "w"
+        "y": 16
       },
       {
         "kind": "iris",
+        "edge": "n",
         "deck": 0,
         "x": 33,
-        "y": 14,
-        "edge": "n"
+        "y": 14
       },
       {
         "kind": "iris",
+        "edge": "n",
         "deck": 0,
         "x": 33,
-        "y": 7,
-        "edge": "n"
+        "y": 7
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 0,
         "x": 20,
-        "y": -3,
-        "edge": "w"
+        "y": -3
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 0,
         "x": 20,
-        "y": -4,
-        "edge": "w"
+        "y": -4
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 0,
         "x": 22,
-        "y": -5,
-        "edge": "w"
+        "y": -5
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 0,
         "x": 20,
-        "y": 4,
-        "edge": "w"
+        "y": 4
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 0,
         "x": 19,
-        "y": 6,
-        "edge": "w"
+        "y": 6
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 0,
         "x": 19,
-        "y": 14,
-        "edge": "w"
+        "y": 14
       }
     ],
     "tiles": [],
@@ -6330,6 +6330,9 @@
         "label": "Cargo",
         "tons": 99
       }
+    },
+    "exterior": {
+      "style": "angular"
     }
   },
   "marines": 12

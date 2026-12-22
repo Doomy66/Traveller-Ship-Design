@@ -3,7 +3,9 @@
 The version in [package.json](package.json) is the one number that reaches a
 user. Dates are the day the release was tagged.
 
-## Unreleased
+## 2.5.0 — 2026-12-22
+
+Ships in 3D, made from their floor plans.
 
 - **Every floor plan makes a ship.** The 3D button shows the ship from outside, its hull made up from the floor plan: outline, decks, bridge windows, outside doors, guns and drives all where the plan has them. Pick from seven styles (Boxy, Industrial, Angular, Dart, Smooth, Organic, Asteroid) or leave it to the design. Fuel is only a hint of the shape and can be left out; fuel standing out past the rooms becomes wings, which bend up or down on a slider and take their guns with them. Decks that lie one over the other on the plan stay joined, unless you tick Split wings for a set to each deck. Another slider sets how long the nose is, or takes it off. The hull and stripe colours can be changed, and it all saves with the ship.
 
@@ -12,6 +14,8 @@ user. Dates are the day the release was tagged.
 - **TravellerOne shows the look you choose.** Pick a style for a ship here and the game gives her that hull, wings, colours and all, with no model to build. Leave it at From the design and the game keeps its own model of her, if it has one.
 
 - **Ship Designer, at the top left, works from the floor plan.** It takes you to the start page, where the plan used to stay on top of it. Back to it returns you to the screen you left; a ship opened or started there begins at its design.
+
+- **Four example ships updated.** The Swan, Gremlin Strike Boat and Roam Pod have their own looks in 3D. The Roam Pod now makes Thrust 8, with its plan rearranged to suit, and the Maul-class Bombardment Ship gains a floor plan of four decks.
 
 ## 2.4.0 — 2026-12-21
 

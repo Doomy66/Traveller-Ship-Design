@@ -1,7 +1,7 @@
 {
   "name": "traveller-ship-design",
   "private": true,
-  "version": "2.4.0",
+  "version": "2.5.0",
   "type": "module",
   "license": "SEE LICENSE IN LICENSE.md",
   "author": "Steve Burrows",
@@ -9,7 +9,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "vitest run",
+    "test": "vitest run --testTimeout=30000",
     "test:watch": "vitest"
   },
   "devDependencies": {

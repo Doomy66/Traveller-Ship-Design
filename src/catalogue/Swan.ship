@@ -6669,195 +6669,195 @@
       },
       {
         "kind": "iris",
+        "edge": "w",
         "deck": 1,
         "x": 42,
-        "y": 5,
-        "edge": "w"
+        "y": 5
       },
       {
         "kind": "iris",
+        "edge": "w",
         "deck": 1,
         "x": 45,
-        "y": 5,
-        "edge": "w"
+        "y": 5
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 1,
         "x": 14,
         "y": 13,
-        "edge": "w",
         "length": 2
       },
       {
         "kind": "door",
+        "edge": "n",
         "deck": 0,
         "x": 18,
-        "y": 10,
-        "edge": "n"
+        "y": 10
       },
       {
         "kind": "door",
+        "edge": "n",
         "deck": 0,
         "x": 18,
-        "y": 11,
-        "edge": "n"
+        "y": 11
       },
       {
         "kind": "door",
+        "edge": "n",
         "deck": 0,
         "x": 14,
-        "y": 11,
-        "edge": "n"
+        "y": 11
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 0,
         "x": 21,
-        "y": 13,
-        "edge": "w"
+        "y": 13
       },
       {
         "kind": "iris",
+        "edge": "n",
         "deck": 0,
         "x": 20,
-        "y": 4,
-        "edge": "n"
+        "y": 4
       },
       {
         "kind": "iris",
+        "edge": "n",
         "deck": 0,
         "x": 20,
-        "y": 6,
-        "edge": "n"
+        "y": 6
       },
       {
         "kind": "iris",
+        "edge": "n",
         "deck": 0,
         "x": 20,
-        "y": 17,
-        "edge": "n"
+        "y": 17
       },
       {
         "kind": "iris",
+        "edge": "n",
         "deck": 0,
         "x": 20,
-        "y": 15,
-        "edge": "n"
+        "y": 15
       },
       {
         "kind": "iris",
+        "edge": "n",
         "deck": 0,
         "x": 11,
-        "y": 8,
-        "edge": "n"
+        "y": 8
       },
       {
         "kind": "iris",
+        "edge": "n",
         "deck": 0,
         "x": 11,
-        "y": 13,
-        "edge": "n"
+        "y": 13
       },
       {
         "kind": "wall",
+        "edge": "w",
         "deck": 1,
         "x": 33,
         "y": 11,
-        "edge": "w",
         "length": 5
       },
       {
         "kind": "iris",
+        "edge": "w",
         "deck": 1,
         "x": 35,
-        "y": 13,
-        "edge": "w"
+        "y": 13
       },
       {
         "kind": "iris",
+        "edge": "w",
         "deck": 1,
         "x": 33,
-        "y": 13,
-        "edge": "w"
+        "y": 13
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 1,
         "x": 35,
-        "y": 10,
-        "edge": "w"
+        "y": 10
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 1,
         "x": 20,
         "y": 4,
-        "edge": "w",
         "length": 2
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 1,
         "x": 37,
-        "y": 10,
-        "edge": "w"
+        "y": 10
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 1,
         "x": 41,
-        "y": 10,
-        "edge": "w"
+        "y": 10
       },
       {
         "kind": "door",
+        "edge": "n",
         "deck": 1,
         "x": 38.5,
-        "y": 16,
-        "edge": "n"
+        "y": 16
       },
       {
         "kind": "door",
+        "edge": "n",
         "deck": 1,
         "x": 38.5,
-        "y": 6,
-        "edge": "n"
+        "y": 6
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 0,
         "x": 21,
-        "y": 7,
-        "edge": "w"
+        "y": 7
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 0,
         "x": 21,
-        "y": 11,
-        "edge": "w"
+        "y": 11
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 0,
         "x": 21,
-        "y": 9,
-        "edge": "w"
+        "y": 9
       },
       {
         "kind": "iris",
+        "edge": "w",
         "deck": 0,
         "x": 20,
-        "y": 6,
-        "edge": "w"
+        "y": 6
       },
       {
         "kind": "iris",
+        "edge": "w",
         "deck": 0,
         "x": 20,
-        "y": 14,
-        "edge": "w"
+        "y": 14
       }
     ],
     "tiles": [],
@@ -6926,6 +6926,13 @@
         "label": "Cargo",
         "tons": 230.5
       }
+    },
+    "exterior": {
+      "wings": 12,
+      "hull": "#e5dce3",
+      "stripe": "#171dd9",
+      "style": "organic",
+      "split": true
     }
   },
   "armour": {

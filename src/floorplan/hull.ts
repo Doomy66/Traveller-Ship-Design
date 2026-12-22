@@ -371,6 +371,8 @@ export interface Hull {
   readonly max: Vec3;
   /** Whether any deck has a wing that bends. */
   readonly winged: boolean;
+  /** Whether splitting the wings (`Exterior.split`) makes any odds to her. */
+  readonly splits: boolean;
   /** Weapons out on a wing, which go up and down with it: how far, by level and where. */
   liftAt(level: number, u: number, v: number): number;
   /** Where a straight line first meets the skin, and which way the skin faces there. */
@@ -407,7 +409,7 @@ export function hullFor(plan: FloorPlan, manifest: Pick<Manifest, "usableTons" |
       cells.push({ level, deck, u: hx * cx + hy * cy, v: -hy * cx + hx * cy, key: baseKey(owner) });
     }
   }
-  if (cells.length === 0) return undefined;
+  if (cells.length === 0 || exterior.style === "none") return undefined;
   const levels = plan.decks.length;
   const name = exterior.style ?? styleFor(manifest);
   const style = STYLES[name];
@@ -496,28 +498,81 @@ export function hullFor(plan: FloorPlan, manifest: Pick<Manifest, "usableTons" |
     return far;
   };
   const inner = rooms.map((r, level) => r.where((i, j) => !riders[level]!.some((p) => p.has(i, j))));
-  let bendable = false;
+  const whole = isFuel.map((r, level) => r.and(rooms[level]!).and(isCorridor[level]!));
   const flies = !upright && style.rough === undefined;
+  /** Which way a deck's wings go, left to themselves: away from the middle of the ship. FP 14.4. */
+  const leaning = (low: number, high: number) => (levels === 1 ? 6 : high === levels - 1 ? (low === 0 ? 8 : 22) : low === 0 ? -14 : 8);
+
+  /**
+   * Where each deck's wings leave the ship, for the decks that have them, and
+   * whether they are joined to the wings of the deck above. Decks that are over
+   * one another on the plan stay joined: a wing leaves the ship past whatever
+   * is over or under it, and wings one over the other bend as one. Split, each
+   * deck's wings go by themselves. FP 14.4.
+   */
+  const spread = (slope: (level: number) => number, split: boolean) => {
+    const root = inner.map((_, level) => {
+      // It has to clear every room beyond its root on the decks it bends towards.
+      const way = slope(level);
+      return Math.max(1, ...inner.map((r, other) => (other === level || (way > 0 && other > level) || (way < 0 && other < level) ? halfOf(r) : 0)));
+    });
+    const flying = isFuel.map((r) => flies && r.count() > 0);
+    const tied = isFuel.map(() => false);
+    for (let settled = false; !settled; ) {
+      settled = true;
+      for (let level = 0; level < levels; level++) {
+        if (!flying[level]) continue;
+        const outboard = isFuel[level]!.where((_, j) => Math.abs(across(j)) > root[level]!);
+        if (outboard.count() * CELL * CELL >= WING_SQUARES * 2 && halfOf(outboard) - root[level]! >= WING_REACH) continue;
+        flying[level] = false;
+        settled = false;
+      }
+      for (let level = 0; !split && level + 1 < levels; level++) {
+        const both = whole[level]!.where((i, j) => whole[level + 1]!.has(i, j));
+        for (const [a, b] of [[level, level + 1], [level + 1, level]] as const) {
+          if (!flying[a]) continue;
+          const held = halfOf(both.where((_, j) => !flying[b] || Math.abs(across(j)) <= root[b]!));
+          if (held <= root[a]!) continue;
+          root[a] = held;
+          settled = false;
+        }
+        const out = Math.max(root[level]!, root[level + 1]!);
+        tied[level] = flying[level]! && flying[level + 1]! && halfOf(both) > out;
+        if (tied[level] && root[level] !== root[level + 1]) {
+          root[level] = root[level + 1] = out;
+          settled = false;
+        }
+      }
+    }
+    return { root, flying, tied };
+  };
+  const chosen = exterior.wings;
+  const split = exterior.split === true;
+  const asked = (level: number) => chosen ?? leaning(level, level);
+  const { root: roots, flying, tied } = spread(asked, split);
+  const bendable = flying.some(Boolean) || [1, -1].some((way) => spread(() => way, split).flying.some(Boolean));
+  const splits = split || [asked, () => 1, () => -1].some((slope) => JSON.stringify(spread(slope, false)) !== JSON.stringify(spread(slope, true)));
+  /** The lowest and highest of the decks whose wings are joined to this one's. */
+  const stackOf = (level: number): readonly [number, number] => {
+    let [low, high] = [level, level];
+    while (low > 0 && tied[low - 1]) low -= 1;
+    while (tied[high]) high += 1;
+    return [low, high];
+  };
   const wings: ({ readonly root: number; readonly span: number; readonly rise: number } | undefined)[] = [];
 
   for (let level = 0; level < levels; level++) {
-    const all = isFuel[level]!.and(rooms[level]!).and(isCorridor[level]!);
+    const all = whole[level]!;
     if (all.count() === 0) {
       wings.push(undefined);
       continue;
     }
-    // Which way a wing goes: whatever was asked, or away from the middle of the ship. FP 14.4.
-    const top = level === levels - 1;
-    const slope = exterior.wings ?? (levels === 1 ? 6 : top ? 22 : level === 0 ? -14 : 8);
-    // It has to clear every room beyond its root on the decks it bends towards.
-    let root = 1;
-    for (let other = 0; other < levels; other++) if (other === level || (slope > 0 && other > level) || (slope < 0 && other < level)) root = Math.max(root, halfOf(inner[other]!));
-    const outboard = isFuel[level]!.where((_, j) => Math.abs(across(j)) > root);
-    const span = halfOf(outboard);
-    // Left to itself, a deck with another over its wings has them built in under it.
-    const over = exterior.wings === undefined && !top ? isFuel.slice(level + 1).concat(rooms.slice(level + 1)).reduce((n, r) => n + outboard.where((i, j) => r.has(i, j)).count(), 0) : 0;
-    const winged = flies && outboard.count() * CELL * CELL >= WING_SQUARES * 2 && span - root >= WING_REACH && over < outboard.count() * 0.4;
-    if (flies && outboard.count() * CELL * CELL >= WING_SQUARES * 2 && span - root >= WING_REACH) bendable = true;
+    const winged = flying[level]!;
+    const root = roots[level]!;
+    const [low, high] = stackOf(level);
+    const slope = chosen ?? leaning(low, high);
+    // Joined wings bend alike, out to the tip of the longest.
+    const span = Math.max(...whole.slice(low, high + 1).map(halfOf));
     wings.push(winged ? { root, span, rise: slope } : undefined);
     const body = winged ? all.where((_, j) => Math.abs(across(j)) <= root) : all;
     if (body.count() > widest.squares) Object.assign(widest, { level, squares: body.count() });
@@ -543,6 +598,7 @@ export function hullFor(plan: FloorPlan, manifest: Pick<Manifest, "usableTons" |
       const thin = (v: number) => (1 - 0.4 * Math.min(1, out(v) / long)) * stand;
       const outline = outlined(wing, Math.min(style.close, 2));
       if (outline !== undefined) parts.push({ outline, level, middle, half: style.wall > 0.5 ? 0.85 : 0.8, margin: Math.min(margin, 0.9), bevel: style.wingBevel, wall: Math.max(style.wall, 0.4, Math.min(0.75, grain * 1.9)), body: false, lift, thin });
+      if (low !== high) Object.assign(parts.at(-1)!, { half: PITCH / 2, wall: style.wall });
       for (const rider of riders[level]!) {
         const pod = outlined(rider, 0.5);
         if (pod === undefined) continue;
@@ -616,9 +672,9 @@ export function hullFor(plan: FloorPlan, manifest: Pick<Manifest, "usableTons" |
   };
   // A tall round ship is one shape from top to bottom, not a stack of plates.
   const stacked = round > 1 && bodies.length >= 5;
-  const level = new Float64Array(bodies.length);
+  const level = new Float64Array(levels);
   /** Less than nothing inside the ship. `away` holds each part's distance from its outline. */
-  const field = (away: ArrayLike<number>, u: number, v: number, w: number, bodies: readonly Placed[], others: readonly Placed[], bent: boolean): number => {
+  const field = (away: ArrayLike<number>, u: number, v: number, w: number, bodies: readonly Placed[], others: readonly Placed[]): number => {
     let out = 9;
     for (let k = 0; k < bodies.length; k++) level[k] = away[bodies[k]!.at]!;
     if (stacked) for (let k = 0; k < bodies.length; k++) {
@@ -660,14 +716,28 @@ export function hullFor(plan: FloorPlan, manifest: Pick<Manifest, "usableTons" |
     for (const { p, at } of others) {
       const inside = (away[at]! - p.margin) / p.bevel;
       const half = p.half * (p.thin?.(v) ?? 1);
-      out = join(out, cap(inside, Math.abs(w - p.middle - (bent ? (p.lift?.(v) ?? 0) : 0)) / half, p.wall));
+      out = join(out, cap(inside, Math.abs(w - p.middle) / half, p.wall));
     }
     return style.rough === undefined ? out : out + lumps(u, v, w) * style.rough;
   };
 
   const every = [...bodies, ...others];
   type Field = (away: ArrayLike<number>, u: number, v: number, w: number) => number;
-  const whole: Field = (away, u, v, w) => field(away, u, v, w, bodies, others, true);
+  const fixed = others.filter(({ p }) => p.lift === undefined);
+  // Bent wings are found flat, each by itself, and bent afterwards: a thin
+  // edge lies true to the grid when it is level and comes out ragged when not.
+  // Wings that are joined are found as the decks of a hull are, in one piece.
+  const bent = flying.flatMap((flown, low) => {
+    if (!flown || tied[low - 1]) return [];
+    const high = stackOf(low)[1];
+    const own = others.filter(({ p }) => p.lift !== undefined && p.level >= low && p.level <= high);
+    const plates = own.filter(({ p }) => p.thin !== undefined);
+    if (plates.length === 0) return [];
+    const [decks, rest] = low === high ? [[], own] : [plates, own.filter((o) => !plates.includes(o))];
+    const shape: Field = (away, u, v, w) => field(away, u, v, w, decks, rest);
+    return [{ shape, own, low, high, lift: plates[0]!.p.lift! }];
+  });
+  const solid: Field = (away, u, v, w) => bent.reduce((out, wing) => Math.min(out, wing.shape(away, u, v, w - wing.lift(v))), field(away, u, v, w, bodies, fixed));
   const spot = new Float64Array(3);
   const here = new Float64Array(parts.length);
   const slopeU = new Float64Array(parts.length);
@@ -696,18 +766,13 @@ export function hullFor(plan: FloorPlan, manifest: Pick<Manifest, "usableTons" |
 
   // ----------------------------------------------------------------- the skin
 
-  // Bent wings are found flat, each by itself, and bent afterwards: a thin
-  // edge lies true to the grid when it is level and comes out ragged when not.
-  const bentLevels = [...new Set(others.filter(({ p }) => p.lift !== undefined).map(({ p }) => p.level))];
-  const fixed = others.filter(({ p }) => p.lift === undefined);
   const line = widest.level * PITCH + PITCH / 2;
   const pieces = [
-    contour((away, u, v, w) => field(away, u, v, w, bodies, fixed, false), [...bodies, ...fixed], -1.2 - style.crown / 2 - (style.rough ?? 0) * 3, levels * PITCH + 1.4 + style.crown + (style.rough ?? 0) * 3, points, line),
-    ...bentLevels.map((level) => {
-      const own = others.filter(({ p }) => p.level === level && p.lift !== undefined);
-      const middle = own[0]!.p.middle;
-      const wing = own.find(({ p }) => p.thin !== undefined)!.p;
-      return contour((away, u, v, w) => field(away, u, v, w, [], own, false), own, middle - 1.6, middle + 1.6, points / 3, middle, wing.lift);
+    contour((away, u, v, w) => field(away, u, v, w, bodies, fixed), [...bodies, ...fixed], -1.2 - style.crown / 2 - (style.rough ?? 0) * 3, levels * PITCH + 1.4 + style.crown + (style.rough ?? 0) * 3, points, line),
+    ...bent.map(({ shape, own, low, high, lift }) => {
+      const [bottom, roof] = [low * PITCH + PITCH / 2, high * PITCH + PITCH / 2];
+      const spare = low === high ? 0 : style.crown;
+      return contour(shape, own, bottom - 1.6 - spare / 2, roof + 1.6 + spare, points / 3, line >= bottom && line <= roof ? line : (bottom + roof) / 2, lift);
     }),
   ];
 
@@ -878,7 +943,7 @@ export function hullFor(plan: FloorPlan, manifest: Pick<Manifest, "usableTons" |
       parts[k]!.outline.away(u, v, spot);
       here[k] = spot[0]!;
     }
-    return whole(here, u, v, w);
+    return solid(here, u, v, w);
   };
 
   return {
@@ -893,6 +958,7 @@ export function hullFor(plan: FloorPlan, manifest: Pick<Manifest, "usableTons" |
     min,
     max,
     winged: bendable,
+    splits,
     liftAt(level, u, v) {
       for (const { p } of others) {
         const [bu0, bv0, bu1, bv1] = p.outline.box;
@@ -916,7 +982,7 @@ export function hullFor(plan: FloorPlan, manifest: Pick<Manifest, "usableTons" |
             else a = mid;
           }
           const hit: Vec3 = [from[0] + way[0] * b, from[1] + way[1] * b, from[2] + way[2] * b];
-          return { at: hit, facing: facing(...hit, whole, every) };
+          return { at: hit, facing: facing(...hit, solid, every) };
         }
         before = now;
       }

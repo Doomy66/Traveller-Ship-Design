@@ -5,11 +5,11 @@ user. Dates are the day the release was tagged.
 
 ## Unreleased
 
-- **Every floor plan makes a ship.** The 3D button shows the ship from outside, its hull made up from the floor plan: outline, decks, bridge windows, guns and drives all where the plan has them. Pick from seven styles (Boxy, Industrial, Angular, Dart, Smooth, Organic, Asteroid) or leave it to the design. Fuel is only a hint of the shape and can be left out; fuel standing out past the rooms becomes wings, which bend up or down on a slider and take their guns with them. The hull and stripe colours can be changed, and it all saves with the ship.
+- **Every floor plan makes a ship.** The 3D button shows the ship from outside, its hull made up from the floor plan: outline, decks, bridge windows, guns and drives all where the plan has them. Pick from seven styles (Boxy, Industrial, Angular, Dart, Smooth, Organic, Asteroid) or leave it to the design. Fuel is only a hint of the shape and can be left out; fuel standing out past the rooms becomes wings, which bend up or down on a slider and take their guns with them. Decks that lie one over the other on the plan stay joined, unless you tick Split wings for a set to each deck. The hull and stripe colours can be changed, and it all saves with the ship.
 
 - **Look inside it.** Decks takes the hull off: every deck with its walls, doors and turrets, stacked in place with the lift shafts between them. Turn it, zoom in, pull the decks apart, lower the walls, or show one deck on its own; point at a room for its name and size. If a ship counts its decks from the keel, a button turns the stack over, and the ship remembers it. Export GLB saves the ship or its decks, in metres, for Blender and other 3D software.
 
-- **TravellerOne shows the look you choose.** Pick a style, wings or colours for a ship here and the game gives her that hull, with no model to build.
+- **TravellerOne shows the look you choose.** Pick a style, wings or colours for a ship here and the game gives her that hull, with no model to build. Pick None and the game keeps its own model of her.
 
 ## 2.4.0 — 2026-12-21
 

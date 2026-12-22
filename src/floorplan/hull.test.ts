@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { CATALOGUE } from "../catalogue/index";
 import type { Hull } from "./hull";
-import { hullFor, straightened, styleFor } from "./hull";
+import { hullFor, PITCH, straightened, styleFor } from "./hull";
 import type { Component } from "./manifest";
 import { manifest } from "./manifest";
 import type { Exterior, FloorPlan } from "./plan";
@@ -107,13 +107,69 @@ describe("wings", () => {
     }
   });
 
-  it("stay flat under a deck that covers them, until they are asked to bend", () => {
-    let plan = addDeck(winged());
-    plan = paint(plan, 1, Object.keys(plan.decks[0]!.cells).map((k) => k.split(",").map(Number) as [number, number]), "cargo");
-    plan = { ...plan, firstDeck: "bottom" };
-    expect(hull(plan).min[2]).toBeGreaterThan(-0.6);
-    expect(hull(plan, { wings: -30 }).min[2]).toBeLessThan(-2);
+  it("are part of the hull where another deck's rooms lie over or under them", () => {
+    const squares = Object.keys(winged().decks[0]!.cells).map((k) => k.split(",").map(Number) as [number, number]);
+    const plan = paint(addDeck(winged()), 1, squares, "cargo");
+    for (const firstDeck of [undefined, "bottom"] as const) {
+      for (const wings of [undefined, 30, -30]) {
+        const h = hull({ ...plan, ...(firstDeck && { firstDeck }) }, wings === undefined ? {} : { wings });
+        expect(h.winged).toBe(false);
+        expect(h.min[2]).toBeGreaterThan(-0.6);
+      }
+    }
   });
+
+  it("bend as one where they lie one over the other", () => {
+    let plan = addDeck(winged());
+    for (const x of [-6, 5]) plan = paint(plan, 1, area(x, 6, 6, 5), "fuel");
+    plan = paint(plan, 1, area(0, 0, 5, 15), "cargo");
+    for (const style of ["angular", "smooth"] as const) {
+      const h = hull(plan, { style, wings: 40 });
+      expect(holes(h)).toBe(0);
+      for (const v of [8, 10]) {
+        const lift = h.liftAt(0, -8, v);
+        expect(lift).toBeGreaterThan(0.5);
+        expect(h.liftAt(1, -8, v)).toBeCloseTo(lift);
+        // One skin round the pair, with nothing between them.
+        const under = h.meet([-8, v, -20], [0, 0, 1])!.at[2];
+        const over = h.meet([-8, v, 30], [0, 0, -1])!.at[2];
+        expect(over - under).toBeGreaterThan(PITCH);
+        for (let w = under + 0.2; w < over - 0.2; w += 0.2) expect(h.meet([-8, v, w], [0, 0, 1])).toBeUndefined();
+      }
+    }
+  });
+
+  it("come apart when they are split, and only then", () => {
+    let plan = addDeck(winged());
+    for (const x of [-6, 5]) plan = paint(plan, 1, area(x, 6, 6, 5), "fuel");
+    plan = paint(plan, 1, area(0, 0, 5, 15), "cargo");
+    const h = hull(plan, { split: true });
+    expect(h.splits && hull(plan).splits).toBe(true);
+    expect(holes(h)).toBe(0);
+    // The first deck is the top one: its wings go up and the lower deck's down.
+    expect(h.liftAt(1, -8, 10)).toBeGreaterThan(1);
+    expect(h.liftAt(0, -8, 10)).toBeLessThan(-0.5);
+    expect(hull(body()).splits).toBe(false);
+
+    const { design } = CATALOGUE.find((c) => c.design.name === "Swan")!;
+    const swan = (exterior: Exterior) => hullFor(readPlan(design.floorPlan)!, manifest(design), exterior, 0.05)!;
+    expect(swan({})).toMatchObject({ winged: false, splits: true });
+    expect(swan({ split: true })).toMatchObject({ winged: true, splits: true });
+    expect(swan({ split: true }).max[2]).toBeGreaterThan(swan({}).max[2] + 1);
+  });
+
+  it("never come away from a deck they lie on, on any ship", () => {
+    for (const { design } of CATALOGUE) {
+      const plan = readPlan(design.floorPlan);
+      if (plan === undefined) continue;
+      for (const wings of [undefined, 45, -45]) {
+        const h = hullFor(plan, manifest(design), wings === undefined ? {} : { wings }, 0.02)!;
+        const decks = new Set(h.cells.map((c) => `${c.level},${c.u},${c.v}`));
+        const apart = h.cells.filter((c) => decks.has(`${c.level + 1},${c.u},${c.v}`) && Math.abs(h.liftAt(c.level, c.u, c.v) - h.liftAt(c.level + 1, c.u, c.v)) > 0.01);
+        expect([design.name, wings, apart.length]).toEqual([design.name, wings, 0]);
+      }
+    }
+  }, 60_000);
 });
 
 describe("the style", () => {
@@ -126,10 +182,15 @@ describe("the style", () => {
     expect(styles["Subsidised Liner"]).toBe("boxy");
   });
 
+  it("can be none, for no hull at all", () => {
+    expect(hullFor(body(), SHIP, { style: "none", wings: 20 })).toBeUndefined();
+  });
+
   it("is kept with the plan, less anything that makes no sense", () => {
-    const kept = { style: "angular", wings: 30, lopsided: true, hull: "#aabbcc", stripe: "#112233" } as const;
+    const kept = { style: "angular", wings: 30, split: true, lopsided: true, hull: "#aabbcc", stripe: "#112233" } as const;
     expect(readPlan({ ...body(), exterior: kept })?.exterior).toEqual(kept);
     expect(readPlan({ ...body(), exterior: { style: "plaid", wings: 400, hull: "red" } })?.exterior).toEqual({ wings: 60 });
+    expect(readPlan({ ...body(), exterior: { style: "none" } })?.exterior).toEqual({ style: "none" });
     expect(readPlan({ ...body(), exterior: { style: "plaid" } })).not.toHaveProperty("exterior");
   });
 

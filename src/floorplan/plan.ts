@@ -116,9 +116,12 @@ export type HullStyle = (typeof HULL_STYLES)[number];
 
 /** What the owner has chosen for the ship's outside. Whatever is absent is worked out. FP 14. */
 export interface Exterior {
-  readonly style?: HullStyle;
+  /** "none" for no hull from the plan at all, so a game shows its own model of her. FP 14.3. */
+  readonly style?: HullStyle | "none";
   /** Degrees the fuel-only wings bend up, or down if less than nothing. */
   readonly wings?: number;
+  /** Each deck's wings bend by themselves, even where the plan has decks one over the other. */
+  readonly split?: boolean;
   /** Drawn as the plan has it, rather than made the same on both sides. */
   readonly lopsided?: boolean;
   /** Colours, as "#rrggbb". */
@@ -587,8 +590,9 @@ function readExterior(raw: unknown): { exterior?: Exterior } {
   const colour = (v: unknown): v is string => typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v);
   const wings = it["wings"];
   const exterior: Exterior = {
-    ...((HULL_STYLES as readonly unknown[]).includes(it["style"]) ? { style: it["style"] as HullStyle } : {}),
+    ...(["none", ...HULL_STYLES].some((s) => s === it["style"]) ? { style: it["style"] as HullStyle | "none" } : {}),
     ...(typeof wings === "number" && Number.isFinite(wings) ? { wings: Math.max(-STEEPEST_WING, Math.min(STEEPEST_WING, wings)) } : {}),
+    ...(it["split"] === true ? { split: true } : {}),
     ...(it["lopsided"] === true ? { lopsided: true } : {}),
     ...(colour(it["hull"]) ? { hull: it["hull"] } : {}),
     ...(colour(it["stripe"]) ? { stripe: it["stripe"] } : {}),

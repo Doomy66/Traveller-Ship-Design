@@ -257,13 +257,16 @@ export function renderModel(holder: HTMLElement, host: Pick<FloorPlanHost, "mani
     view.refresh();
   };
   const styles = el("select", { title: "How the hull is shaped round the floor plan" });
-  styles.addEventListener("change", () => choose({ style: styles.value === "" ? undefined : (styles.value as HullStyle) }));
+  styles.addEventListener("change", () => choose({ style: styles.value === "" ? undefined : (styles.value as HullStyle | "none") }));
   const bend = el("input", { type: "range", min: String(-STEEPEST_WING), max: String(STEEPEST_WING), step: "2" });
   const bendText = el("span");
   bend.addEventListener("input", () => (bendText.textContent = degrees(Number(bend.value))));
   bend.addEventListener("change", () => choose({ wings: Number(bend.value) }));
   const degrees = (v: number) => (v === 0 ? "Wings flat" : `Wings ${v > 0 ? "up" : "down"} ${Math.abs(v)}°`);
   const wingRow = el("div", {}, el("label", { className: "md-slider" }, bendText, bend), button("Set the wings for me", "Bend each deck's wings the way its place in the ship suggests", () => choose({ wings: undefined })));
+  const split = el("input", { type: "checkbox" });
+  split.addEventListener("change", () => choose({ split: split.checked ? true : undefined }));
+  const splitRow = el("label", { className: "md-tick", title: "Each deck's wings bend by themselves, even where the floor plan has decks one over the other" }, split, "Split wings");
   const evenly = el("input", { type: "checkbox" });
   evenly.addEventListener("change", () => choose({ lopsided: evenly.checked ? undefined : true }));
   const colour = (which: "hull" | "stripe") => {
@@ -275,14 +278,20 @@ export function renderModel(holder: HTMLElement, host: Pick<FloorPlanHost, "mani
 
   const outsideTab = button("Exterior", "The ship from outside", () => show(true));
   const insideTab = button("Decks", "The decks, with the hull off", () => show(false));
+  const shape = el(
+    "div",
+    {},
+    wingRow,
+    splitRow,
+    el("label", { className: "md-tick", title: "Off, the hull follows the plan exactly on each side" }, evenly, "Same on both sides"),
+    el("div", { className: "md-row" }, el("label", { className: "md-colour" }, hullColour, "Hull"), el("label", { className: "md-colour" }, stripeColour, "Stripe"), button("Reset", "Back to the style's own colours", () => choose({ hull: undefined, stripe: undefined }))),
+  );
   const outsideControls = el(
     "div",
     {},
     el("h2", {}, "Hull"),
     el("label", { className: "md-slider" }, "Style", styles),
-    wingRow,
-    el("label", { className: "md-tick", title: "Off, the hull follows the plan exactly on each side" }, evenly, "Same on both sides"),
-    el("div", { className: "md-row" }, el("label", { className: "md-colour" }, hullColour, "Hull"), el("label", { className: "md-colour" }, stripeColour, "Stripe"), button("Reset", "Back to the style's own colours", () => choose({ hull: undefined, stripe: undefined }))),
+    shape,
   );
   const side = el(
     "aside",
@@ -341,12 +350,15 @@ export function renderModel(holder: HTMLElement, host: Pick<FloorPlanHost, "mani
     const { plan, manifest } = host;
     const chosen = plan.exterior ?? {};
     const own = styleFor(manifest);
-    styles.replaceChildren(el("option", { value: "", textContent: `From the design (${STYLE_NAMES[own]})` }), ...HULL_STYLES.map((s) => el("option", { value: s, textContent: STYLE_NAMES[s] })));
+    shape.hidden = chosen.style === "none";
+    styles.replaceChildren(el("option", { value: "", textContent: `From the design (${STYLE_NAMES[own]})` }), ...HULL_STYLES.map((s) => el("option", { value: s, textContent: STYLE_NAMES[s] })), el("option", { value: "none", textContent: "None" }));
     styles.value = chosen.style ?? "";
-    const paint = { ...paintFor(manifest, chosen.style ?? own), ...chosen };
+    const paint = { ...paintFor(manifest, chosen.style === undefined || chosen.style === "none" ? own : chosen.style), ...chosen };
     hullColour.value = paint.hull;
     stripeColour.value = paint.stripe;
     evenly.checked = chosen.lopsided !== true;
+    split.checked = chosen.split === true;
+    splitRow.hidden = outside?.hull.splits !== true;
     wingRow.hidden = outside?.hull.winged !== true;
     bend.value = String(chosen.wings ?? 0);
     bendText.textContent = chosen.wings === undefined ? "Wings" : degrees(chosen.wings);
@@ -709,16 +721,19 @@ export function renderModel(holder: HTMLElement, host: Pick<FloorPlanHost, "mani
     refresh() {
       const { plan, manifest } = host;
       const empty = plan.decks.every((d) => Object.keys(d.cells).length === 0);
-      message.hidden = !empty;
-      message.textContent = "Nothing is laid out yet. Draw the ship on the Floor plan screen, or use Suggest layout there, and it stands up here.";
-      exportButton.disabled = empty;
+      const bare = exterior && !empty && plan.exterior?.style === "none";
+      message.hidden = !empty && !bare;
+      message.textContent = bare
+        ? "No hull is made for this ship, so TravellerOne shows its own model of it. Pick a style to make one."
+        : "Nothing is laid out yet. Draw the ship on the Floor plan screen, or use Suggest layout there, and it stands up here.";
+      exportButton.disabled = empty || bare;
       if (exterior) {
         drawControls();
         drawDeckList();
         if (outsideOf?.plan === plan && outsideOf.manifest === manifest) putOutside();
         else {
           // It takes a second or so, so the page says what it is doing first.
-          if (!empty) {
+          if (!empty && !bare) {
             message.hidden = false;
             message.textContent = "Shaping the hull…";
           }
@@ -733,7 +748,7 @@ export function renderModel(holder: HTMLElement, host: Pick<FloorPlanHost, "mani
             }
             try {
               outside = buildExterior(plan, manifest);
-              message.hidden = !empty;
+              message.hidden = !empty && !bare;
             } catch (error) {
               console.error(error);
               message.textContent = "The hull could not be built.";

@@ -98,6 +98,7 @@
   "version": 1,
   "floorPlan": {
     "version": 2,
+    "firstDeck": "bottom",
     "decks": [
       {
         "name": "Deck 1",

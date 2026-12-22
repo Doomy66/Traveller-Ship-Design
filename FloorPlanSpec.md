@@ -194,7 +194,7 @@ These were settled by default when the first version was built, and any of them 
 
 11.1 **Size.** Ships up to about 5,000 tons, 10,000 squares, are what the first version is built for. Larger plans work but are drawn square by square, and the Azhanti's 120,000 squares will be slow. The book's coarser scale for very large ships is not yet offered.
 
-11.2 **Hull outline.** The outline of the ship is the outline of its squares. There is no separately drawn exterior, on the plan or on the model (FP 13).
+11.2 **Hull outline.** The outline of the ship is the outline of its squares. Nobody draws the ship's outside: the model makes one up from the plan (FP 14).
 
 11.3 **Stamping.** A component is placed by painting its squares. A fitted room from the library is furniture placed on top, not a way to place the component.
 
@@ -224,4 +224,20 @@ These were settled by default when the first version was built, and any of them 
 
 13.5 **Looking.** The view turns, moves and zooms, and Aft, Fore, Side and Top bring the whole ship into view from there. The walls' height is a slider, low to see in or full height to see the ship closed up. Each deck can be hidden, or shown on its own. Pointing at a room gives its name, deck and size.
 
-13.6 **Getting it out.** Export GLB saves the decks on show, as they stand, in metres, for Blender and other 3D software.
+13.6 **Getting it out.** Export GLB saves what is on show, the hull or the decks as they stand, in metres, for Blender and other 3D software.
+
+## 14. The hull
+
+14.1 The model opens on the ship from outside. Its hull is made up from the floor plan, so every plan has one the moment it has a room, and Decks takes the hull off to show FP 13. The hull is a likeness and not a rule: nothing about it changes the design.
+
+14.2 **From rooms to a hull.** Each deck's rooms and corridors, fuel included, make an outline. Gaps between rooms are skinned over, steps are straightened into slopes, and the skin stands off a little from the rooms. The decks' outlines are then joined up one above another. Fuel need not be drawn (FP 3.5) and is only a hint of the ship's shape: a hole in the plan is taken for something left off, except on a dispersed structure, and a rounded hull is fuller the more of the ship's tonnage is missing from the plan. The two sides come out the same, each side having whatever the other has, unless the owner says to follow the plan as drawn. The middle line is wherever the plan is most nearly the same on both sides.
+
+14.3 **Styles.** Boxy, Industrial, Angular, Dart, Smooth, Organic and Asteroid. Left to itself, a sphere is Organic, a planetoid Asteroid, a dispersed structure Industrial and a close structure Angular. A streamlined ship is Angular when it carries a barbette, bay or anything bigger, and Smooth otherwise. Any other ship is Boxy. A streamlined or standard ship that mines is Industrial.
+
+14.4 **Wings.** Fuel standing at least two squares out past a deck's rooms, five squares of it a side, is a wing. Corridors through it, and small rooms out in it such as a gun at the tip, are part of the wing and go with it. A wing bends from 60° down to 60° up, from the furthest out of the rooms it has to clear: those on its own deck, and on the decks on the side it bends towards. Straight-sided hulls bend at the root and rounded ones curve all the way out. Seen from above it still covers the plan. Left to itself, a top deck's wings go up, a bottom deck's down and one in between slightly up, and wings with another deck over them stay flat and are built into the hull. An asteroid, and a ship standing on its drives, has no wings.
+
+14.5 **What goes on it.** The bridge's windows, lit windows where living quarters reach the side, a door where a hold or a hangar does, drive bells behind the manoeuvre drive, vents over the engines, a dome over the sensors, and a gun for every turret and barbette, on top, underneath or in a wing's leading edge according to where its room is. All but Boxy and Industrial hulls get a nose ahead of a bow that ends square. A ship of four decks or more, taller than it is long or wide, with its drives in the lowest quarter, stands on its drives.
+
+14.6 **Colours.** A hull colour, with a darker belly, and a line round the ship: blue, or red for one with a barbette or anything bigger. Industrial hulls are ochre and asteroids are bare rock. Both colours can be changed.
+
+14.7 The style, the bend, the colours and whether the sides match are saved with the plan as `exterior`, holding only what the owner has chosen.

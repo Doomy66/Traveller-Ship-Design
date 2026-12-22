@@ -43,6 +43,8 @@ export interface Component {
 
 export interface Manifest {
   readonly shipName: string;
+  /** The hull's configuration, which sets what the ship looks like until its owner says. FP 14.3. */
+  readonly configuration: string;
   /** The tons a plan has to fit, which is all of the hull but the unusable part of a planetoid. FP 5.3. */
   readonly usableTons: number;
   /**
@@ -145,6 +147,7 @@ export function manifest(design: Design): Manifest {
     .reduce((sum, line) => sum + (line.tons ?? 0), 0);
   return {
     shipName: design.name,
+    configuration: design.hull.configuration,
     usableTons: result.usableTons,
     offPlanTons,
     components: result.lines

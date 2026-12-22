@@ -1,0 +1,152 @@
+/**
+ * The hull made up for a plan. FloorPlanSpec section 14.
+ */
+
+import { describe, expect, it } from "vitest";
+import { CATALOGUE } from "../catalogue/index";
+import type { Hull } from "./hull";
+import { hullFor, straightened, styleFor } from "./hull";
+import type { Component } from "./manifest";
+import { manifest } from "./manifest";
+import type { Exterior, FloorPlan } from "./plan";
+import { addDeck, area, emptyPlan, HULL_STYLES, paint, readPlan } from "./plan";
+
+const SHIP = { usableTons: 60, configuration: "standard", components: [] as Component[] };
+const hull = (plan: FloorPlan, exterior: Exterior = {}): Hull => hullFor(plan, SHIP, exterior)!;
+
+/** Nose up the page: a bridge, cargo behind it and drives at the stern, five squares wide. */
+const body = () => {
+  let plan = paint(emptyPlan(), 0, area(0, 0, 5, 3), "bridge");
+  plan = paint(plan, 0, area(0, 3, 5, 10), "cargo");
+  return paint(plan, 0, area(0, 13, 5, 2), "manoeuvre");
+};
+/** The same with fuel eight squares out on either side, and a gun at the end of each. */
+const winged = () => {
+  let plan = body();
+  for (const x of [-8, 5]) plan = paint(plan, 0, area(x, 6, 8, 5), "fuel");
+  return paint(paint(plan, 0, area(-8, 6, 2, 2), "weapon:0#1"), 0, area(11, 6, 2, 2), "weapon:0#2");
+};
+
+/** Every edge of the skin is shared by two triangles, so there is no hole in it. */
+function holes(h: Hull): number {
+  const seen = new Map<string, number>();
+  const at = (i: number) => [0, 1, 2].map((k) => h.positions[i * 3 + k]!.toFixed(4)).join();
+  for (let t = 0; t < h.positions.length / 3; t += 3) {
+    const c = [at(t), at(t + 1), at(t + 2)];
+    if (new Set(c).size < 3) continue;
+    for (const [a, b] of [[0, 1], [1, 2], [2, 0]] as const) {
+      const key = [c[a]!, c[b]!].sort().join("|");
+      seen.set(key, (seen.get(key) ?? 0) + 1);
+    }
+  }
+  return [...seen.values()].filter((n) => n % 2 === 1).length;
+}
+
+describe("a hull", () => {
+  it("is nothing for an empty plan", () => {
+    expect(hullFor(emptyPlan(), SHIP)).toBeUndefined();
+  });
+
+  it("closes round the ship in every style, with no holes and nothing missing", () => {
+    for (const style of HULL_STYLES) {
+      const h = hull(body(), { style });
+      expect(h.style).toBe(style);
+      expect(h.positions.every(Number.isFinite)).toBe(true);
+      expect(holes(h)).toBe(0);
+      // u runs ahead, from the stern at -15 to the bow at 0.
+      expect(h.min[0]).toBeLessThanOrEqual(-15);
+      expect(h.max[0]).toBeGreaterThanOrEqual(0);
+      expect(h.min[1]).toBeLessThanOrEqual(0);
+      expect(h.max[1]).toBeGreaterThanOrEqual(5);
+    }
+  });
+
+  it("comes out the same on both sides of a lopsided plan, unless told not to", () => {
+    const plan = paint(body(), 0, area(5, 5, 3, 4), "staterooms");
+    const even = hull(plan);
+    expect(even.keel).toBe(2.5);
+    expect(even.max[1] - even.keel).toBeCloseTo(even.keel - even.min[1], 1);
+    const odd = hull(plan, { lopsided: true });
+    expect(odd.max[1] - odd.keel).toBeGreaterThan(odd.keel - odd.min[1] + 2);
+  });
+
+  it("is made without any fuel on the plan, and fuller for what is left off", () => {
+    const small = hullFor(body(), { ...SHIP, usableTons: 37.5 }, { style: "smooth" })!;
+    const large = hullFor(body(), { ...SHIP, usableTons: 75 }, { style: "smooth" })!;
+    expect(small.winged).toBe(false);
+    expect(large.max[1]).toBeGreaterThan(small.max[1] + 0.5);
+  });
+
+  it("finds where a line meets the skin, and which way it faces there", () => {
+    const h = hull(body(), { style: "boxy" });
+    const roof = h.meet([-8, 2.5, 10], [0, 0, -1])!;
+    expect(roof.at[2]).toBeCloseTo(2, 1);
+    expect(roof.facing[2]).toBeCloseTo(1, 2);
+    expect(h.meet([-8, 30, 10], [0, 0, -1])).toBeUndefined();
+  });
+});
+
+describe("wings", () => {
+  it("are fuel standing out past the rooms, guns at the tips and all", () => {
+    expect(hull(winged()).winged).toBe(true);
+    expect(hull(body()).winged).toBe(false);
+  });
+
+  it("bend up, down or not at all, and take their guns with them", () => {
+    for (const style of ["angular", "smooth"] as const) {
+      const up = hull(winged(), { style, wings: 40 });
+      const flat = hull(winged(), { style, wings: 0 });
+      const down = hull(winged(), { style, wings: -40 });
+      expect(up.max[2]).toBeGreaterThan(flat.max[2] + 3);
+      expect(down.min[2]).toBeLessThan(flat.min[2] - 3);
+      expect(flat.liftAt(0, -7, 12)).toBeCloseTo(0);
+      expect(up.liftAt(0, -7, 12)).toBeGreaterThan(3);
+      expect(up.liftAt(0, -7, 12)).toBeCloseTo(-down.liftAt(0, -7, 12));
+      // The rooms stay where they are.
+      expect(up.liftAt(0, -7, 2.5)).toBe(0);
+    }
+  });
+
+  it("stay flat under a deck that covers them, until they are asked to bend", () => {
+    let plan = addDeck(winged());
+    plan = paint(plan, 1, Object.keys(plan.decks[0]!.cells).map((k) => k.split(",").map(Number) as [number, number]), "cargo");
+    plan = { ...plan, firstDeck: "bottom" };
+    expect(hull(plan).min[2]).toBeGreaterThan(-0.6);
+    expect(hull(plan, { wings: -30 }).min[2]).toBeLessThan(-2);
+  });
+});
+
+describe("the style", () => {
+  it("comes from the hull and what the ship is for", () => {
+    const styles = Object.fromEntries(CATALOGUE.map(({ design }) => [design.name, styleFor(manifest(design))]));
+    expect(styles["Far Trader"]).toBe("smooth");
+    expect(styles["Gremlin Strike Boat"]).toBe("angular");
+    expect(styles["Lodestar Mining Ship"]).toBe("industrial");
+    expect(styles["Mercenary Cruiser"]).toBe("organic");
+    expect(styles["Subsidised Liner"]).toBe("boxy");
+  });
+
+  it("is kept with the plan, less anything that makes no sense", () => {
+    const kept = { style: "angular", wings: 30, lopsided: true, hull: "#aabbcc", stripe: "#112233" } as const;
+    expect(readPlan({ ...body(), exterior: kept })?.exterior).toEqual(kept);
+    expect(readPlan({ ...body(), exterior: { style: "plaid", wings: 400, hull: "red" } })?.exterior).toEqual({ wings: 60 });
+    expect(readPlan({ ...body(), exterior: { style: "plaid" } })).not.toHaveProperty("exterior");
+  });
+
+  it("straightens a staircase and keeps a corner", () => {
+    const steps = [[0, 0], [1, 0], [1, 1], [2, 1], [2, 2], [3, 2], [3, 3], [4, 3], [4, 4], [0, 4]] as const;
+    expect(straightened(steps, 0.8)).toHaveLength(3);
+    expect(straightened([[0, 0], [9, 0], [9, 4], [5, 4], [5, 9], [0, 9]], 0.8)).toHaveLength(6);
+  });
+});
+
+describe("every ship in the catalogue", () => {
+  const laid = CATALOGUE.filter(({ design }) => design.floorPlan !== undefined);
+  it.each(laid.map(({ design }) => [design.name, design] as const))("%s has a hull", (_, design) => {
+    const plan = readPlan(design.floorPlan)!;
+    const h = hullFor(plan, manifest(design))!;
+    expect(h.positions.length).toBeGreaterThan(9000);
+    expect(h.positions.every(Number.isFinite)).toBe(true);
+    expect(h.normals.every(Number.isFinite)).toBe(true);
+  });
+});

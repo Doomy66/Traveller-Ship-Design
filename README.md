@@ -64,9 +64,10 @@ Symbols, as rendered by Eric B. Smith, under CC BY-NC 4.0. A deck exports as
 SVG or PNG, and the plan saves inside the ship's own file.
 [FloorPlanSpec.md](FloorPlanSpec.md) is the floor plan's contract.
 
-The 3D button stands the plan up: every deck with its walls and doors, stacked
-on the grid they share, to turn, pull apart and look into. It exports as a GLB
-file for Blender. It is drawn with [Three.js](https://threejs.org/), under the
+The 3D button makes a ship of the plan: a hull in one of seven styles, with the
+bridge's windows, the guns and the drives where the plan has them. Take the hull
+off and every deck stands up with its walls and doors, to turn, pull apart and
+look into. Either exports as a GLB file for Blender. It is drawn with [Three.js](https://threejs.org/), under the
 MIT licence, and fetched only when the button is pressed.
 
 ## Where the numbers come from

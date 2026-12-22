@@ -37,6 +37,13 @@
 .md-deck { display: flex; justify-content: space-between; gap: 8px; }
 .md-deck button { padding: 0 8px; font-size: 11px; align-self: center; }
 .md-side > button { width: 100%; margin-top: 6px; }
+.md-tabs { margin: 8px 0 0; }
+.md-row button.on { border-color: var(--accent); color: var(--accent); }
+.md-side select { width: 100%; min-width: 0; }
+.md-side [hidden] { display: none; }
+.md-colour { display: flex; align-items: center; gap: 5px; }
+.md-colour input { width: 26px; height: 22px; padding: 0; }
+.md-side div > button { padding: 3px 8px; }
 .md-hint { color: var(--faint); font-size: 12px; margin: 14px 0 0; }
 
 @media (max-width: 640px) {

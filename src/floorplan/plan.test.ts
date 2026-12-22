@@ -32,6 +32,7 @@ import {
 /** A small ship to plan: 20 tons, so a 40-square plan, two staterooms. */
 const SHIP: Manifest = {
   shipName: "Test",
+  configuration: "standard",
   usableTons: 20,
   offPlanTons: 0,
   components: [

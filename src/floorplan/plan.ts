@@ -110,6 +110,25 @@ export interface Remembered {
   readonly tons: number;
 }
 
+/** The hulls that can be put round a plan. FP 14.3. */
+export const HULL_STYLES = ["boxy", "industrial", "angular", "dart", "smooth", "organic", "rock"] as const;
+export type HullStyle = (typeof HULL_STYLES)[number];
+
+/** What the owner has chosen for the ship's outside. Whatever is absent is worked out. FP 14. */
+export interface Exterior {
+  readonly style?: HullStyle;
+  /** Degrees the fuel-only wings bend up, or down if less than nothing. */
+  readonly wings?: number;
+  /** Drawn as the plan has it, rather than made the same on both sides. */
+  readonly lopsided?: boolean;
+  /** Colours, as "#rrggbb". */
+  readonly hull?: string;
+  readonly stripe?: string;
+}
+
+/** The steepest a wing bends, in degrees. FP 14.4. */
+export const STEEPEST_WING = 60;
+
 export interface FloorPlan {
   readonly version: 2;
   readonly decks: readonly Deck[];
@@ -119,6 +138,7 @@ export interface FloorPlan {
   readonly remembered: Readonly<Record<string, Remembered>>;
   /** Where the first deck is in the ship. Absent means the top, with each later deck below it. FP 13.3. */
   readonly firstDeck?: "bottom";
+  readonly exterior?: Exterior;
 }
 
 /**
@@ -560,6 +580,22 @@ export function* allSquares(plan: FloorPlan): Generator<{ deck: number; x: numbe
 
 const ROTATIONS: readonly number[] = [0, 90, 180, 270];
 
+/** What was chosen for the outside, less anything that makes no sense. */
+function readExterior(raw: unknown): { exterior?: Exterior } {
+  if (typeof raw !== "object" || raw === null) return {};
+  const it = raw as Record<string, unknown>;
+  const colour = (v: unknown): v is string => typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v);
+  const wings = it["wings"];
+  const exterior: Exterior = {
+    ...((HULL_STYLES as readonly unknown[]).includes(it["style"]) ? { style: it["style"] as HullStyle } : {}),
+    ...(typeof wings === "number" && Number.isFinite(wings) ? { wings: Math.max(-STEEPEST_WING, Math.min(STEEPEST_WING, wings)) } : {}),
+    ...(it["lopsided"] === true ? { lopsided: true } : {}),
+    ...(colour(it["hull"]) ? { hull: it["hull"] } : {}),
+    ...(colour(it["stripe"]) ? { stripe: it["stripe"] } : {}),
+  };
+  return Object.keys(exterior).length === 0 ? {} : { exterior };
+}
+
 /**
  * Read a plan back from a saved ship. Whatever cannot be read is dropped
  * rather than refused, so a damaged plan loses its damaged part and keeps the
@@ -643,5 +679,5 @@ export function readPlan(raw: unknown): FloorPlan | undefined {
       if (typeof it.label === "string" && typeof it.tons === "number") remembered[key] = { label: it.label, tons: it.tons };
     }
   }
-  return { version: PLAN_VERSION, decks, fixtures, tiles, remembered, ...(value.firstDeck === "bottom" ? { firstDeck: "bottom" as const } : {}) };
+  return { version: PLAN_VERSION, decks, fixtures, tiles, remembered, ...(value.firstDeck === "bottom" ? { firstDeck: "bottom" as const } : {}), ...readExterior(value.exterior) };
 }

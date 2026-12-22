@@ -39,8 +39,11 @@ import "./model.css";
 import { formatSquares } from "./check";
 import { download, embedded, floorDocument, rasterise } from "./export";
 import { bounds, regions } from "./geometry";
-import type { FloorPlan } from "./plan";
-import { CELL, cellKey, cellOf, CORRIDOR, withoutPieces } from "./plan";
+import type { Outside } from "./exterior";
+import { buildExterior, paintFor } from "./exterior";
+import { styleFor } from "./hull";
+import type { Exterior, FloorPlan, HullStyle } from "./plan";
+import { CELL, cellKey, cellOf, CORRIDOR, HULL_STYLES, STEEPEST_WING, withoutPieces } from "./plan";
 import type { Palette } from "./render";
 import { looksFor, PAPER } from "./render";
 import { deckCells, heading, levelOf, mounts, rectangles, shafts, wallRuns } from "./solid";
@@ -141,6 +144,16 @@ function flat(cells: readonly (readonly [number, number])[], over: { x: number; 
   return g;
 }
 
+const STYLE_NAMES: Readonly<Record<HullStyle, string>> = {
+  boxy: "Boxy",
+  industrial: "Industrial",
+  angular: "Angular",
+  dart: "Dart",
+  smooth: "Smooth",
+  organic: "Organic",
+  rock: "Asteroid",
+};
+
 /** A short piece of the page. */
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...children: (Node | string)[]): HTMLElementTagNameMap[K] {
   const made = Object.assign(document.createElement(tag), props);
@@ -187,6 +200,10 @@ export function renderModel(holder: HTMLElement, host: Pick<FloorPlanHost, "mani
   // ------------------------------------------------------------ what is shown
 
   let model: Model | undefined;
+  /** The ship from outside, which is what the screen opens on. */
+  let outside: Outside | undefined;
+  let outsideOf: { plan: FloorPlan; manifest: FloorPlanHost["manifest"] } | undefined;
+  let exterior = true;
   let built: { plan: FloorPlan; manifest: FloorPlanHost["manifest"]; names: boolean; pieces: boolean } | undefined;
   let building = 0;
   let wantFit = true;
@@ -230,10 +247,47 @@ export function renderModel(holder: HTMLElement, host: Pick<FloorPlanHost, "mani
     host.setPlan(firstDeck === "bottom" ? rest : { ...rest, firstDeck: "bottom" });
     view.refresh();
   });
-  const exportButton = button("Export GLB", "Save the decks on show as a model for Blender and other 3D software, in metres", () => void exportModel());
+  const exportButton = button("Export GLB", "Save what is on show as a model for Blender and other 3D software, in metres", () => void exportModel());
+
+  /** Change what the ship looks like from outside, which is saved with its plan. */
+  const choose = (change: { [K in keyof Exterior]: Exterior[K] | undefined }) => {
+    const { exterior: before, ...rest } = host.plan;
+    const next = Object.fromEntries(Object.entries({ ...before, ...change }).filter(([, v]) => v !== undefined)) as Exterior;
+    host.setPlan(Object.keys(next).length === 0 ? rest : { ...rest, exterior: next });
+    view.refresh();
+  };
+  const styles = el("select", { title: "How the hull is shaped round the floor plan" });
+  styles.addEventListener("change", () => choose({ style: styles.value === "" ? undefined : (styles.value as HullStyle) }));
+  const bend = el("input", { type: "range", min: String(-STEEPEST_WING), max: String(STEEPEST_WING), step: "2" });
+  const bendText = el("span");
+  bend.addEventListener("input", () => (bendText.textContent = degrees(Number(bend.value))));
+  bend.addEventListener("change", () => choose({ wings: Number(bend.value) }));
+  const degrees = (v: number) => (v === 0 ? "Wings flat" : `Wings ${v > 0 ? "up" : "down"} ${Math.abs(v)}°`);
+  const wingRow = el("div", {}, el("label", { className: "md-slider" }, bendText, bend), button("Set the wings for me", "Bend each deck's wings the way its place in the ship suggests", () => choose({ wings: undefined })));
+  const evenly = el("input", { type: "checkbox" });
+  evenly.addEventListener("change", () => choose({ lopsided: evenly.checked ? undefined : true }));
+  const colour = (which: "hull" | "stripe") => {
+    const input = el("input", { type: "color" });
+    input.addEventListener("change", () => choose({ [which]: input.value }));
+    return input;
+  };
+  const [hullColour, stripeColour] = [colour("hull"), colour("stripe")];
+
+  const outsideTab = button("Exterior", "The ship from outside", () => show(true));
+  const insideTab = button("Decks", "The decks, with the hull off", () => show(false));
+  const outsideControls = el(
+    "div",
+    {},
+    el("h2", {}, "Hull"),
+    el("label", { className: "md-slider" }, "Style", styles),
+    wingRow,
+    el("label", { className: "md-tick", title: "Off, the hull follows the plan exactly on each side" }, evenly, "Same on both sides"),
+    el("div", { className: "md-row" }, el("label", { className: "md-colour" }, hullColour, "Hull"), el("label", { className: "md-colour" }, stripeColour, "Stripe"), button("Reset", "Back to the style's own colours", () => choose({ hull: undefined, stripe: undefined }))),
+  );
   const side = el(
     "aside",
     { className: "md-side" },
+    el("div", { className: "md-row md-tabs" }, outsideTab, insideTab),
     el("h2", {}, "View"),
     el(
       "div",
@@ -243,6 +297,11 @@ export function renderModel(holder: HTMLElement, host: Pick<FloorPlanHost, "mani
       button("Side", "From the side", () => look([1, 0.12, 0])),
       button("Top", "From straight above", () => look([0, 1, -0.001])),
     ),
+    outsideControls,
+  );
+  const insideControls = el(
+    "div",
+    {},
     slider("Decks apart", 0, 10, gap, (v) => (gap = v)),
     slider("Wall height", 0.1, PITCH - SLAB, wallHeight, (v) => (wallHeight = v)),
     tick("Room names", names, (on) => {
@@ -255,12 +314,43 @@ export function renderModel(holder: HTMLElement, host: Pick<FloorPlanHost, "mani
     }),
     el("h2", {}, "Decks"),
     deckList,
-    order,
-    el("h2", {}, "Take it away"),
-    exportButton,
-    el("p", { className: "md-hint" }, "Drag to turn, right drag to move, wheel to zoom. Point at a room for its name."),
   );
+  const hint = el("p", { className: "md-hint" });
+  side.append(insideControls, order, el("h2", {}, "Take it away"), exportButton, hint);
   holder.replaceChildren(el("div", { className: "md" }, canvas, side));
+
+  /** Change between the ship from outside and its decks. */
+  function show(out: boolean): void {
+    exterior = out;
+    wantFit = true;
+    view.refresh();
+  }
+
+  function putOutside(): void {
+    arrange();
+    if (wantFit && outside !== undefined) fitNow();
+    draw();
+  }
+
+  function drawControls(): void {
+    outsideTab.classList.toggle("on", exterior);
+    insideTab.classList.toggle("on", !exterior);
+    outsideControls.hidden = !exterior;
+    insideControls.hidden = exterior;
+    hint.textContent = `Drag to turn, right drag to move, wheel to zoom.${exterior ? "" : " Point at a room for its name."}`;
+    const { plan, manifest } = host;
+    const chosen = plan.exterior ?? {};
+    const own = styleFor(manifest);
+    styles.replaceChildren(el("option", { value: "", textContent: `From the design (${STYLE_NAMES[own]})` }), ...HULL_STYLES.map((s) => el("option", { value: s, textContent: STYLE_NAMES[s] })));
+    styles.value = chosen.style ?? "";
+    const paint = { ...paintFor(manifest, chosen.style ?? own), ...chosen };
+    hullColour.value = paint.hull;
+    stripeColour.value = paint.stripe;
+    evenly.checked = chosen.lopsided !== true;
+    wingRow.hidden = outside?.hull.winged !== true;
+    bend.value = String(chosen.wings ?? 0);
+    bendText.textContent = chosen.wings === undefined ? "Wings" : degrees(chosen.wings);
+  }
 
   function drawDeckList(): void {
     const decks = host.plan.decks.map((d, at) => ({ name: d.name, at })).sort((a, b) => levelOf(host.plan, b.at) - levelOf(host.plan, a.at));
@@ -421,8 +511,20 @@ export function renderModel(holder: HTMLElement, host: Pick<FloorPlanHost, "mani
 
   /** Put the decks where the sliders say, and hide those switched off. */
   function arrange(): void {
-    if (model === undefined) return;
+    if (model !== undefined) model.root.visible = !exterior;
+    if (outside !== undefined) outside.root.visible = exterior;
     unlight();
+    if (!exterior && model !== undefined) stand(model);
+    const box = shown();
+    const middle = box.getCenter(new Vector3());
+    const reach = Math.max(1, box.getSize(new Vector3()).length() / 2);
+    sun.target.position.copy(middle);
+    sun.position.copy(middle).add(new Vector3(-0.55, 1, -0.35).normalize().multiplyScalar(reach * 2));
+    Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: reach * 0.5, far: reach * 3.5 });
+    sun.shadow.camera.updateProjectionMatrix();
+  }
+
+  function stand(model: Model): void {
     const height = (deck: number) => levelOf(host.plan, deck) * (PITCH + gap);
     for (const [at, group] of model.decks.entries()) {
       group.position.y = height(at);
@@ -437,18 +539,15 @@ export function renderModel(holder: HTMLElement, host: Pick<FloorPlanHost, "mani
       mesh.position.y = (from + to) / 2;
       mesh.scale.y = Math.abs(to - from);
     }
-    const box = shown();
-    const middle = box.getCenter(new Vector3());
-    const reach = Math.max(1, box.getSize(new Vector3()).length() / 2);
-    sun.target.position.copy(middle);
-    sun.position.copy(middle).add(new Vector3(-0.55, 1, -0.35).normalize().multiplyScalar(reach * 2));
-    Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: reach * 0.5, far: reach * 3.5 });
-    sun.shadow.camera.updateProjectionMatrix();
   }
 
-  /** The box round the decks on show, or a square of nothing when there are none. */
+  /** The box round whatever is on show, or a square of nothing when there are none. */
   function shown(): Box3 {
     const box = new Box3();
+    if (exterior) {
+      if (outside !== undefined) box.expandByObject(outside.root);
+      return box.isEmpty() ? new Box3(new Vector3(0, 0, 0), new Vector3(1, 1, 1)) : box;
+    }
     model?.root.updateMatrixWorld(true);
     for (const group of model?.decks ?? []) if (group.visible) box.expandByObject(group);
     return box.isEmpty() ? new Box3(new Vector3(0, 0, 0), new Vector3(1, 1, 1)) : box;
@@ -471,7 +570,19 @@ export function renderModel(holder: HTMLElement, host: Pick<FloorPlanHost, "mani
     // Far enough back that every corner of every floor, and the walls over it, is in the frame.
     let distance = 0;
     const corner = new Vector3();
-    for (const floor of model?.floors ?? []) {
+    if (exterior) {
+      for (const mesh of outside?.root.children ?? []) {
+        if (!(mesh instanceof Mesh)) continue;
+        const at = (mesh.geometry as BufferGeometry).getAttribute("position");
+        for (let i = 0; i < at.count; i += 3) {
+          corner.fromBufferAttribute(at, i).sub(middle);
+          const back = corner.dot(from);
+          distance = Math.max(distance, back + Math.abs(corner.dot(right)) / wide, back + Math.abs(corner.dot(above)) / tall);
+        }
+      }
+      distance *= 1.05;
+    }
+    for (const floor of exterior ? [] : (model?.floors ?? [])) {
       if (floor.parent?.visible !== true) continue;
       const at = floor.geometry.getAttribute("position");
       for (let i = 0; i < at.count * 2; i++) {
@@ -505,7 +616,7 @@ export function renderModel(holder: HTMLElement, host: Pick<FloorPlanHost, "mani
     renderer.setSize(w, h);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
-    if (model !== undefined && wantFit) fitNow();
+    if (wantFit && (exterior ? outside : model) !== undefined) fitNow();
     draw();
   }).observe(canvas);
 
@@ -513,7 +624,7 @@ export function renderModel(holder: HTMLElement, host: Pick<FloorPlanHost, "mani
     // Wait for a size to fit it to.
     if (canvas.clientWidth === 0) return;
     wantFit = false;
-    look([-0.45, 0.8, -1]);
+    look(exterior ? [0.95, 0.5, 1] : [-0.45, 0.8, -1]);
   }
 
   // --------------------------------------------------------- pointing at it
@@ -529,7 +640,7 @@ export function renderModel(holder: HTMLElement, host: Pick<FloorPlanHost, "mani
   }
 
   function point(event: PointerEvent): void {
-    if (model === undefined || built === undefined || event.buttons !== 0) return;
+    if (exterior || model === undefined || built === undefined || event.buttons !== 0) return;
     const area = renderer.domElement.getBoundingClientRect();
     const x = event.clientX - area.left;
     const y = event.clientY - area.top;
@@ -570,10 +681,10 @@ export function renderModel(holder: HTMLElement, host: Pick<FloorPlanHost, "mani
   // ---------------------------------------------------------- taking it away
 
   async function exportModel(): Promise<void> {
-    if (model === undefined) return;
+    const root = (exterior ? outside : model)?.root;
+    if (root === undefined) return;
     unlight();
     exportButton.disabled = true;
-    const { root } = model;
     try {
       const { GLTFExporter } = await import("three/addons/exporters/GLTFExporter.js");
       root.scale.setScalar(METRES);
@@ -597,8 +708,47 @@ export function renderModel(holder: HTMLElement, host: Pick<FloorPlanHost, "mani
   const view: ModelView = {
     refresh() {
       const { plan, manifest } = host;
+      const empty = plan.decks.every((d) => Object.keys(d.cells).length === 0);
+      message.hidden = !empty;
+      message.textContent = "Nothing is laid out yet. Draw the ship on the Floor plan screen, or use Suggest layout there, and it stands up here.";
+      exportButton.disabled = empty;
+      if (exterior) {
+        drawControls();
+        drawDeckList();
+        if (outsideOf?.plan === plan && outsideOf.manifest === manifest) putOutside();
+        else {
+          // It takes a second or so, so the page says what it is doing first.
+          if (!empty) {
+            message.hidden = false;
+            message.textContent = "Shaping the hull…";
+          }
+          outsideOf = { plan, manifest };
+          setTimeout(() => {
+            // Only the newest is worth the wait.
+            if (outsideOf?.plan !== plan || outsideOf.manifest !== manifest) return;
+            if (outside !== undefined) {
+              scene.remove(outside.root);
+              outside.dispose();
+              outside = undefined;
+            }
+            try {
+              outside = buildExterior(plan, manifest);
+              message.hidden = !empty;
+            } catch (error) {
+              console.error(error);
+              message.textContent = "The hull could not be built.";
+            }
+            if (outside !== undefined) scene.add(outside.root);
+            drawControls();
+            putOutside();
+          }, 30);
+        }
+        return;
+      }
+      drawControls();
       const same = built !== undefined && built.plan === plan && built.manifest === manifest && built.names === names && built.pieces === pieces;
       if (same) {
+        arrange();
         if (model !== undefined && wantFit) fitNow();
         draw();
         return;
@@ -606,10 +756,6 @@ export function renderModel(holder: HTMLElement, host: Pick<FloorPlanHost, "mani
       built = { plan, manifest, names, pieces };
       for (const at of hidden) if (at >= plan.decks.length) hidden.delete(at);
       drawDeckList();
-      const empty = plan.decks.every((d) => Object.keys(d.cells).length === 0);
-      message.hidden = !empty;
-      message.textContent = "Nothing is laid out yet. Draw the ship on the Floor plan screen, or use Suggest layout there, and it stands up here.";
-      exportButton.disabled = empty;
       // The drawings take a moment, so only the newest build is put up.
       const mine = (building += 1);
       build().then(

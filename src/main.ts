@@ -271,6 +271,8 @@ function load(next: Design, from?: FileHandle): void {
   design = next;
   handle = from;
   dirty = false;
+  // A ship from the landing starts at its design, whatever the last one was left on.
+  if (document.body.classList.contains("at-landing")) showScreen("design");
   showEditor();
   render();
   if (screen === "plan") {

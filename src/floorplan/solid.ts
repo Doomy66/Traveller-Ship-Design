@@ -199,3 +199,39 @@ export function mounts(plan: FloorPlan, components: readonly Component[]): Mount
 
 /** How many decks up from the lowest a deck sits. FP 13.3. */
 export const levelOf = (plan: FloorPlan, deck: number): number => (plan.firstDeck === "bottom" ? deck : plan.decks.length - 1 - deck);
+
+/** A door or iris valve in the ship's outside wall. */
+export interface OuterDoor {
+  readonly deck: number;
+  /** The middle of it. */
+  readonly x: number;
+  readonly y: number;
+  /** Out of the ship, along the plan's x or y. */
+  readonly out: readonly [number, number];
+  readonly length: number;
+  readonly iris: boolean;
+  /** What it opens into, by its key without any instance number. */
+  readonly room: string;
+}
+
+/** Every door with a room on one side of it and nothing on the other, clear out to the edge of the deck. FP 14.5. */
+export function outerDoors(plan: FloorPlan): OuterDoor[] {
+  return plan.fixtures.flatMap((f) => {
+    if (f.kind !== "door" && f.kind !== "iris") return [];
+    const cells = plan.decks[f.deck]?.cells;
+    if (cells === undefined) return [];
+    const length = f.length ?? 1;
+    const steps = Array.from({ length: Math.round(length / CELL) }, (_, i) => i * CELL);
+    // A wall runs down the page from a west edge and across it from a north one.
+    const at = (along: number, off: number) => cells[f.edge === "w" ? cellKey(f.x + off, f.y + along) : cellKey(f.x + along, f.y + off)];
+    const owners = (off: number) => steps.flatMap((s) => at(s, off) ?? []);
+    const [before, after] = [owners(-CELL), owners(0)];
+    if ((before.length === 0) === (after.length === 0)) return [];
+    const sign = before.length === 0 ? -1 : 1;
+    const way = f.edge === "w" ? 0 : 1;
+    const last = Object.keys(cells).reduce((far, key) => Math.max(far, parseCell(key)[way] * sign), -Infinity);
+    for (let off = sign > 0 ? 0 : -CELL; ((way === 0 ? f.x : f.y) + off) * sign <= last; off += CELL * sign) if (owners(off).length > 0) return [];
+    const [x, y] = way === 0 ? [f.x, f.y + length / 2] : [f.x + length / 2, f.y];
+    return [{ deck: f.deck, x, y, out: way === 0 ? ([sign, 0] as const) : ([0, sign] as const), length, iris: f.kind === "iris", room: baseKey((sign > 0 ? before : after)[0]!) }];
+  });
+}

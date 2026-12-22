@@ -8,8 +8,10 @@ import { CATALOGUE } from "../catalogue/index";
 import { buildExterior } from "./exterior";
 import type { Hull, Vec3 } from "./hull";
 import { manifest } from "./manifest";
-import type { HullStyle } from "./plan";
+import type { Manifest } from "./manifest";
+import type { FloorPlan, HullStyle } from "./plan";
 import { readPlan } from "./plan";
+import { outerDoors } from "./solid";
 
 const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -58,5 +60,43 @@ describe("the windows", () => {
     dispose();
     expect(panes).toBeGreaterThan(4);
     expect(sunk / panes).toBeLessThan(0.01);
+  });
+});
+
+describe("the outside doors", () => {
+  const ship = (name: string) => {
+    const { design } = CATALOGUE.find((c) => c.design.name === name)!;
+    return { plan: readPlan(design.floorPlan)!, about: manifest(design) };
+  };
+  /** Triangles of door on the hull: what is in it, frame and all. */
+  const leaves = (plan: FloorPlan, about: Manifest, style?: HullStyle) => {
+    const { root, dispose } = buildExterior({ ...plan, exterior: style === undefined ? {} : { style } }, about, 0.2)!;
+    const count = (root.children.filter((c) => c.name === "Metal") as Mesh[]).reduce((n, m) => n + m.geometry.attributes["position"]!.count / 3, 0);
+    dispose();
+    return count;
+  };
+
+  it.each(["Roam Pod", "Swan", "Gremlin Strike Boat", "Far Trader", "Yacht", "Safari Ship"])("are where the plan of the %s has them", (name) => {
+    const { plan, about } = ship(name);
+    const doors = outerDoors(plan);
+    expect(doors.length).toBeGreaterThan(0);
+    const all = leaves(plan, about);
+    for (const door of doors) {
+      const without = plan.fixtures.filter((f) => {
+        if (f.kind !== "door" && f.kind !== "iris") return true;
+        const [x, y] = f.edge === "w" ? [f.x, f.y + (f.length ?? 1) / 2] : [f.x + (f.length ?? 1) / 2, f.y];
+        return f.deck !== door.deck || x !== door.x || y !== door.y;
+      });
+      // The rest of the holds' doors stay drawn, so none is guessed in its place.
+      const others = outerDoors({ ...plan, fixtures: without }).filter((d) => d.room === door.room);
+      if (/^(cargo|craft)/.test(door.room) && others.length === 0) continue;
+      expect(leaves({ ...plan, fixtures: without }, about)).toBeLessThan(all);
+    }
+  });
+
+  it("are guessed for a hold only when the plan has none", () => {
+    const { plan, about } = ship("Subsidised Merchant");
+    expect(outerDoors(plan).some((d) => d.room === "cargo")).toBe(false);
+    expect(leaves(plan, about)).toBeGreaterThan(0);
   });
 });

@@ -30,7 +30,7 @@ import type { Manifest } from "./manifest";
 import type { FloorPlan, HullStyle } from "./plan";
 import { drawPanels, PANEL_PIXELS } from "./panels";
 import { CELL } from "./plan";
-import { mounts } from "./solid";
+import { levelOf, mounts, outerDoors } from "./solid";
 
 /** What a style is painted before its owner says otherwise. FP 14.6. */
 const PAINT: Partial<Record<HullStyle, { hull: string; stripe: string }>> = {
@@ -137,6 +137,8 @@ function painted(hull: Hull): readonly [Skin, Skin, Skin] {
 const AHEAD: Vec3 = [1, 0, 0];
 const UP: Vec3 = [0, 0, 1];
 const FAR = 100;
+/** Squares the skin may be out from a door the plan has: there may be a nose ahead of it. */
+const BEHIND = 12;
 
 export interface Outside {
   readonly root: Group;
@@ -192,9 +194,10 @@ export function buildExterior(plan: FloorPlan, manifest: Manifest, detail = 1): 
    * A patch lying on the skin where a rectangle of lines meets it. `at` is the
    * rectangle's middle, `along` and `over` its two sides, `way` the lines, each
    * along an axis. It is cut out of the skin itself, so it bends where that does.
+   * A `round` one has its corners taken off, to eight sides.
    */
   const patches = new Map<Paint, Skin>();
-  const patch = (what: Paint, at: Vec3, along: Vec3, wide: number, over: Vec3, high: number, way: Vec3, off = 0.03, deep = Infinity): boolean => {
+  const patch = (what: Paint, at: Vec3, along: Vec3, wide: number, over: Vec3, high: number, way: Vec3, off = 0.03, deep = Infinity, round = false): boolean => {
     const across = Math.max(1, Math.ceil(wide / 0.45));
     const down = Math.max(1, Math.ceil(high / 0.45));
     const depth: number[] = [];
@@ -223,6 +226,12 @@ export function buildExterior(plan: FloorPlan, manifest: Manifest, detail = 1): 
       const half = (Math.abs(along[d]!) * wide + Math.abs(over[d]!) * high) / 2;
       return [at[d]! - half, at[d]! + half] as const;
     });
+    // How far inside each of its edges a point is.
+    const edges = box.flatMap(([low, high], d) => [(c: readonly number[]) => c[d]! - low, (c: readonly number[]) => high - c[d]!]);
+    if (round) {
+      const from = (c: readonly number[], side: Vec3) => [0, 1, 2].reduce((sum, d) => sum + (c[d]! - at[d]!) * side[d]!, 0);
+      for (const [s, t] of [[1, 1], [1, -1], [-1, 1], [-1, -1]] as const) edges.push((c) => Math.min(wide, high) * Math.SQRT1_2 - from(c, along) * s - from(c, over) * t);
+    }
     const { positions, normals } = hull;
     for (let t = 0; t < positions.length; t += 9) {
       const outside = box.some(([low, high], d) => {
@@ -233,18 +242,16 @@ export function buildExterior(plan: FloorPlan, manifest: Manifest, detail = 1): 
       let shape = [0, 3, 6].map((k) => [positions, normals].flatMap((list) => [0, 1, 2].map((d) => list[t + k + d]!)));
       // Not the far side of something thin.
       if (shape.reduce((sum, c) => sum + c[3]! * way[0] + c[4]! * way[1] + c[5]! * way[2], 0) >= 0) continue;
-      box.forEach(([low, high], d) => {
-        for (const [edge, sign] of [[low, 1], [high, -1]] as const) {
-          const kept: number[][] = [];
-          shape.forEach((a, i) => {
-            const b = shape[(i + 1) % shape.length]!;
-            const [da, db] = [(a[d]! - edge) * sign, (b[d]! - edge) * sign];
-            if (da >= 0) kept.push(a);
-            if (da >= 0 !== db >= 0) kept.push(a.map((x, k) => x + ((b[k]! - x) * da) / (da - db)));
-          });
-          shape = kept;
-        }
-      });
+      for (const inside of edges) {
+        const kept: number[][] = [];
+        shape.forEach((a, i) => {
+          const b = shape[(i + 1) % shape.length]!;
+          const [da, db] = [inside(a), inside(b)];
+          if (da >= 0) kept.push(a);
+          if (da >= 0 !== db >= 0) kept.push(a.map((x, k) => x + ((b[k]! - x) * da) / (da - db)));
+        });
+        shape = kept;
+      }
       for (let k = 1; k + 1 < shape.length; k++) {
         for (const c of [shape[0]!, shape[k]!, shape[k + 1]!]) {
           skin.position.push(c[0]! + c[3]! * off, c[1]! + c[4]! * off, c[2]! + c[5]! * off);
@@ -296,6 +303,9 @@ export function buildExterior(plan: FloorPlan, manifest: Manifest, detail = 1): 
 
   // --------------------------------------------- windows, cargo doors, airlocks
 
+  /** The plan's x and y in the ship's directions, by asking where ahead and starboard went. */
+  const turn = (x: number, y: number): readonly [number, number] => [x * ax[0] + y * ax[2], x * sz[0] + y * sz[2]];
+
   /** The cell nearest each side of the ship at every half square along it. */
   const flanks = ([-1, 1] as const).flatMap((side) =>
     [...grouped(cells, (c) => `${c.level},${c.u}`).values()].map((slice) => ({ side, cell: slice.reduce((far, c) => ((c.v - far.v) * side > 0 ? c : far)) })),
@@ -309,7 +319,22 @@ export function buildExterior(plan: FloorPlan, manifest: Manifest, detail = 1): 
   }
   const doors: { side: Vec3; level: number; at: Vec3; along: Vec3; wide: number }[] = [];
   const holds = new Set(["cargo", ...manifest.components.filter((c) => c.carries !== undefined).map((c) => c.key)]);
-  for (const side of [-1, 1] as const) {
+  // The doors the plan has in its outside walls: into a hold or a hangar, or wide, a cargo door, and otherwise an airlock.
+  const locks: { side: Vec3; at: Vec3; along: Vec3; round: boolean }[] = [];
+  for (const o of outerDoors(plan)) {
+    const [u, v] = turn(o.x, o.y);
+    const [du, dv] = turn(...o.out);
+    const level = levelOf(plan, o.deck);
+    const at: Vec3 = [u, v, middle(level) + hull.liftAt(level, u, v)];
+    const side: Vec3 = [-du, -dv, 0];
+    const along: Vec3 = du === 0 ? AHEAD : [0, 1, 0];
+    if (holds.has(o.room) || o.length >= 2) doors.push({ side, level, at, along, wide: Math.max(0.9, o.length - 0.1) });
+    else locks.push({ side, at, along, round: o.iris });
+  }
+  const drawn = doors.length;
+  // With none of those into a hold, there is one wherever a hold or a hangar reaches the side.
+  const guessed = !outerDoors(plan).some((o) => holds.has(o.room));
+  if (guessed) for (const side of [-1, 1] as const) {
     const runs: ShipCell[][] = [];
     for (const { cell } of flanks.filter((f) => f.side === side && holds.has(f.cell.key)).sort((a, b) => a.cell.level - b.cell.level || a.cell.u - b.cell.u)) {
       const run = runs.at(-1);
@@ -322,7 +347,7 @@ export function buildExterior(plan: FloorPlan, manifest: Manifest, detail = 1): 
     const { level, v } = longest[0]!;
     doors.push({ side: [0, -side, 0], level, at: [mean(longest, (c) => c.u), v, middle(level)], along: AHEAD, wide: Math.min(4, longest.length * CELL - 1) });
   }
-  for (const [end, way] of [[1, -1], [-1, 1]] as const) {
+  if (guessed) for (const [end, way] of [[1, -1], [-1, 1]] as const) {
     // A hold that runs right to the bow or the stern opens there.
     const levels = grouped(cells, (c) => c.level);
     for (const [level, list] of levels) {
@@ -332,13 +357,55 @@ export function buildExterior(plan: FloorPlan, manifest: Manifest, detail = 1): 
       doors.push({ side: [way, 0, 0], level, at: [tip, mean(last, (c) => c.v), middle(level)], along: [0, 1, 0], wide: Math.min(5, last.length * CELL - 1) });
     }
   }
-  for (const d of doors) {
-    if (!patch("stripe", d.at, d.along, d.wide + 0.3, UP, 1.5, d.side, 0.02, 3)) continue;
-    const leaves = Math.max(2, Math.round(d.wide));
-    for (let k = 0; k < leaves; k++) {
-      const off = ((k + 0.5) / leaves - 0.5) * d.wide;
-      patch("metal", d.at.map((x, i) => x + d.along[i]! * off) as unknown as Vec3, d.along, d.wide / leaves - 0.07, UP, 1.26, d.side, 0.05, 3);
+  /**
+   * The frame of a door the plan has, shrunk if it must be to fit a hull that
+   * curves away, and how to lay the rest of it in there. Where the hull is more
+   * roof or belly than side, it lies on that as a ramp does, and where a corner
+   * of the ship is cut off, it goes round it.
+   */
+  const framed = (at: Vec3, along: Vec3, side: Vec3, wide: number, high: number, round = false) => {
+    const from = at.map((x, d) => (side[d] === 0 ? x : side[d]! > 0 ? hull.min[d]! - 1 : hull.max[d]! + 1)) as unknown as Vec3;
+    const hit = hull.meet(from, side, FAR * 2);
+    if (hit === undefined) return undefined;
+    const wall = { at, along, over: UP, way: side, deep: BEHIND };
+    // Round the corner, where the hull has cut it off and faces more that way.
+    const askew = [0, 1, 2].reduce((sum, d) => sum + hit.facing[d]! * along[d]!, 0);
+    const turned = (back: number) => ({ at: hit.at.map((x, d) => x + side[d]! * back) as unknown as Vec3, along: side.map(Math.abs) as unknown as Vec3, over: UP, way: along.map((x) => (x === 0 ? 0 : -x * Math.sign(askew))) as unknown as Vec3, deep: 3 });
+    const flat = side.map(Math.abs) as unknown as Vec3;
+    // In from the edge by `back`, on the roof or the belly.
+    const ramp = (back: number, up: 1 | -1) => ({ at: hit.at.map((x, d) => x + side[d]! * back) as unknown as Vec3, along, over: flat, way: [0, 0, -up] as Vec3, deep: 2.5 });
+    const slope = hit.facing[2] > 0 ? 1 : -1;
+    const aside = [-0.7, 0.7].map((by) => ({ ...wall, at: at.map((x, d) => x + along[d]! * by) as unknown as Vec3 }));
+    const lies = [wall, ...aside, turned(0), turned(1.5), turned(3), ramp(0, slope), ramp(high / 2 + 0.2, slope), ramp(high / 2 + 0.2, slope > 0 ? -1 : 1)];
+    if (Math.abs(hit.facing[2]) > 0.7) lies.unshift(ramp(0, slope));
+    else if (Math.abs(askew) > 0.8) lies.unshift(turned(0));
+    for (const lie of lies) {
+      for (const size of [1, 0.8, 0.6]) {
+        const put = (what: Paint, right: number, up: number, w: number, h: number, off: number) =>
+          patch(what, lie.at.map((x, d) => x + (lie.along[d]! * right + lie.over[d]! * up) * size) as unknown as Vec3, lie.along, w * size, lie.over, h * size, lie.way, off, lie.deep, round);
+        if (put("stripe", 0, 0, wide, high, 0.02)) return put;
+      }
     }
+    return undefined;
+  };
+  for (const [n, d] of doors.entries()) {
+    const leaves = Math.max(2, Math.round(d.wide));
+    const each = d.wide / leaves;
+    const put = n < drawn ? framed(d.at, d.along, d.side, d.wide + 0.3, 1.5) : undefined;
+    if (n < drawn ? put === undefined : !patch("stripe", d.at, d.along, d.wide + 0.3, UP, 1.5, d.side, 0.02, 3)) continue;
+    for (let k = 0; k < leaves; k++) {
+      const off = (k + 0.5) * each - d.wide / 2;
+      if (put !== undefined) put("metal", off, 0, each - 0.07, 1.26, 0.05);
+      else patch("metal", d.at.map((x, i) => x + d.along[i]! * off) as unknown as Vec3, d.along, each - 0.07, UP, 1.26, d.side, 0.05, 3);
+    }
+  }
+  for (const { side, at, along, round } of locks) {
+    const [wide, high] = round ? [1.15, 1.15] : [0.95, 1.4];
+    const put = framed(at, along, side, wide, high, round);
+    put?.("metal", 0, 0, wide - 0.24, high - 0.24, 0.05);
+    // An iris has its eye in the middle, and a door a small window at head height.
+    if (round) put?.("dark", 0, 0, 0.3, 0.3, 0.07);
+    else put?.("glass", 0, 0.28, 0.3, 0.24, 0.07);
   }
 
   // ------------------------------------------------------------------ the drives
@@ -403,10 +470,6 @@ export function buildExterior(plan: FloorPlan, manifest: Manifest, detail = 1): 
   // ------------------------------------------------------------------- the guns
 
   const labels = new Map(manifest.components.map((c) => [c.key, c.label]));
-  const turn = (x: number, y: number): readonly [number, number] => {
-    // The plan's x and y in the ship's directions, by asking where ahead and starboard went.
-    return [x * ax[0] + y * ax[2], x * sz[0] + y * sz[2]];
-  };
   for (const m of mounts(plan, manifest.components)) {
     const [u, v] = turn(m.x, m.y);
     const level = cells.find((c) => c.deck === m.deck)?.level ?? 0;

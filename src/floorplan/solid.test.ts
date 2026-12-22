@@ -7,7 +7,7 @@ import { CATALOGUE } from "../catalogue/index";
 import type { Component } from "./manifest";
 import type { FloorPlan } from "./plan";
 import { addDeck, area, CELL, emptyPlan, paint, placeFixture, readPlan } from "./plan";
-import { deckCells, heading, levelOf, mounts, rectangles, shafts, wallRuns } from "./solid";
+import { deckCells, heading, levelOf, mounts, outerDoors, rectangles, shafts, wallRuns } from "./solid";
 
 const lengthOf = (plan: FloorPlan, outer: boolean) =>
   wallRuns(plan, 0)
@@ -70,6 +70,20 @@ describe("decks in the round", () => {
     const keel = readPlan(JSON.parse(JSON.stringify({ ...plan, firstDeck: "bottom" })))!;
     expect([0, 1, 2].map((d) => levelOf(keel, d))).toEqual([0, 1, 2]);
     expect("firstDeck" in readPlan(JSON.parse(JSON.stringify(plan)))!).toBe(false);
+  });
+
+  it("finds the doors in the ship's outside walls, and which way they open", () => {
+    let plan = placeFixture(rooms(), { kind: "door", deck: 0, x: 3, y: 0, edge: "w" });
+    expect(outerDoors(plan)).toEqual([]);
+    plan = placeFixture(plan, { kind: "iris", deck: 0, x: 0, y: 1, edge: "w" });
+    plan = placeFixture(plan, { kind: "door", deck: 0, x: 3, y: 2, edge: "n", length: 2 });
+    expect(outerDoors(plan)).toEqual([
+      { deck: 0, x: 0, y: 1.5, out: [-1, 0], length: 1, iris: true, room: "bridge" },
+      { deck: 0, x: 4, y: 2, out: [0, 1], length: 2, iris: false, room: "cargo" },
+    ]);
+    // One that looks across a gap at another room is not outside.
+    plan = paint(plan, 0, area(3, 5, 3, 2), "cargo");
+    expect(outerDoors(plan).map((d) => d.room)).toEqual(["bridge"]);
   });
 
   it("points the ship from its drives to its bridge", () => {

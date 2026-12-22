@@ -226,8 +226,8 @@ input[type="checkbox"] { accent-color: var(--accent); margin: 0; padding: 0; }
 /* The floor plan replaces the design and the sheet, under the same bar. */
 .floorplan-screen, .model-screen { display: none; }
 body.at-plan .layout, body.at-model .layout { display: none; }
-body.at-plan .floorplan-screen { display: block; }
-body.at-model .model-screen { display: block; }
+body.at-plan:not(.at-landing) .floorplan-screen { display: block; }
+body.at-model:not(.at-landing) .model-screen { display: block; }
 body.at-plan #fold, body.at-model #fold { display: none; }
 .panel-form { border-right: 1px solid var(--line); }
 .panel-sheet { background: var(--panel); max-width: 600px; }

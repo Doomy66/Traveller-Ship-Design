@@ -106,6 +106,30 @@ export function deckDocument(
   ].join("");
 }
 
+/**
+ * One deck's floor on its own, framed to the deck exactly: the rooms, their
+ * furniture and their names, without the walls and doors, which the model
+ * stands up in the round. FP 13.2.
+ */
+export function floorDocument(manifest: Manifest, plan: FloorPlan, deck: number, sources: Sources, palette: Palette, scale: number, labels: LabelMode): string {
+  const d = plan.decks[deck];
+  const b = d === undefined ? undefined : bounds([d]);
+  if (d === undefined || b === undefined) return "";
+  const w = b.maxX + CELL - b.minX;
+  const h = b.maxY + CELL - b.minY;
+  const look = looksFor(manifest.components, plan, labels);
+  const flat = { ...plan, fixtures: plan.fixtures.filter((f) => !("edge" in f)) };
+  return [
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${b.minX} ${b.minY} ${w} ${h}" width="${Math.round(w * scale)}" height="${Math.round(h * scale)}" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-weight="600">`,
+    floorsMarkup(d, look, palette),
+    roomGridMarkup(d, palette),
+    tilesMarkup(plan, deck, palette, sources.tile),
+    fixturesMarkup(flat, deck, palette, sources.symbol),
+    labelsMarkup(d, look, palette, 1.1),
+    `</svg>`,
+  ].join("");
+}
+
 async function asDataUri(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -116,7 +140,7 @@ async function asDataUri(blob: Blob): Promise<string> {
 }
 
 /** Every image the plan uses, read in as data URIs so an exported file needs nothing beside it. */
-async function embedded(plan: FloorPlan): Promise<Sources> {
+export async function embedded(plan: FloorPlan): Promise<Sources> {
   const files = new Set<string>();
   for (const f of plan.fixtures) {
     if ("edge" in f) continue;
@@ -149,7 +173,7 @@ async function embedded(plan: FloorPlan): Promise<Sources> {
   return { symbol: (file) => symbols.get(file) ?? `./${file}`, tile: (id) => tiles.get(id) };
 }
 
-function download(name: string, blob: Blob): void {
+export function download(name: string, blob: Blob): void {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
@@ -172,24 +196,30 @@ export async function exportSvg(manifest: Manifest, plan: FloorPlan, deck: numbe
 /** The largest side a PNG is drawn at, which keeps a big ship inside what a browser's canvas allows. */
 const MAX_PNG_SIDE = 8000;
 
-export async function exportPng(manifest: Manifest, plan: FloorPlan, deck: number, labels: LabelMode = "names"): Promise<void> {
-  const area = frame(plan);
-  const squares = Math.max(area.maxX - area.minX + 1 + (labels === "numbers" ? KEY_WIDTH : 0), area.maxY - area.minY + 1);
-  // The art's own scale where it fits, smaller where it would not.
-  const scale = Math.min(PIXELS_PER_SQUARE, Math.floor(MAX_PNG_SIDE / squares));
-  const text = deckDocument(manifest, plan, deck, await embedded(plan), { pixelsPerSquare: scale, labels });
+/** An SVG document drawn onto a canvas of its own size. */
+export async function rasterise(svg: string): Promise<HTMLCanvasElement> {
   // A data URI rather than a blob URL: the page's Content Security Policy
   // allows images from the site itself and from data, and nothing else.
   const image = new Image();
   await new Promise<void>((resolve, reject) => {
     image.onload = () => resolve();
     image.onerror = () => reject(new Error("The deck could not be drawn."));
-    image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(text)}`;
+    image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
   });
   const canvas = document.createElement("canvas");
   canvas.width = image.width;
   canvas.height = image.height;
   canvas.getContext("2d")?.drawImage(image, 0, 0);
+  return canvas;
+}
+
+export async function exportPng(manifest: Manifest, plan: FloorPlan, deck: number, labels: LabelMode = "names"): Promise<void> {
+  const area = frame(plan);
+  const squares = Math.max(area.maxX - area.minX + 1 + (labels === "numbers" ? KEY_WIDTH : 0), area.maxY - area.minY + 1);
+  // The art's own scale where it fits, smaller where it would not.
+  const scale = Math.min(PIXELS_PER_SQUARE, Math.floor(MAX_PNG_SIDE / squares));
+  const text = deckDocument(manifest, plan, deck, await embedded(plan), { pixelsPerSquare: scale, labels });
+  const canvas = await rasterise(text);
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
   if (blob !== null) download(exportName(manifest, plan, deck, "png"), blob);
 }

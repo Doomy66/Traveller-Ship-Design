@@ -295,12 +295,14 @@ export function wallsMarkup(
 /**
  * A label in each room, drawn over everything in it, geomorph pieces
  * included, with a halo of the background colour so it reads over their
- * lines. FP 8.3.
+ * lines. FP 8.3. `biggest` lets a name grow to fill a room with the space for
+ * it, for the model, which is read from further off (FP 13.2).
  */
 export function labelsMarkup(
   deck: Deck,
   look: (owner: Owner) => OwnerLook,
   palette: Palette,
+  biggest = 0.42,
 ): string {
   const out: string[] = [];
   for (const region of regions(deck)) {
@@ -312,7 +314,9 @@ export function labelsMarkup(
     // Shrink long names in small rooms, within limits that stay legible.
     const xs = region.squares.map((s) => s[0]);
     const width = Math.max(...xs) - Math.min(...xs) + CELL;
-    const size = /^\d+$/.test(label) ? 0.5 : Math.max(0.22, Math.min(0.42, (width * 1.7) / Math.max(label.length, 1)));
+    const ys = region.squares.map((s) => s[1]);
+    const room = Math.max(0.42, (Math.max(...ys) - Math.min(...ys) + CELL) * 0.4);
+    const size = /^\d+$/.test(label) ? 0.5 : Math.max(0.22, Math.min(biggest, room, (width * 1.7) / Math.max(label.length, 1)));
     out.push(
       `<text x="${n(x)}" y="${n(y)}" font-size="${n(size)}" fill="${palette.label}" stroke="${palette.background}" stroke-width="0.09" stroke-linejoin="round" paint-order="stroke" text-anchor="middle" dominant-baseline="central" class="fp-label">${esc(label)}</text>`,
     );

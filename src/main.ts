@@ -22,6 +22,7 @@ import type { Manifest } from "./floorplan/manifest";
 import { manifest as manifestOf } from "./floorplan/manifest";
 import type { FloorPlan } from "./floorplan/plan";
 import { emptyPlan, readPlan, remember } from "./floorplan/plan";
+import type { ModelView } from "./floorplan/model";
 import type { FloorPlanHost, FloorPlanView } from "./floorplan/view";
 import { renderFloorPlan } from "./floorplan/view";
 import { printPages } from "./floorplan/export";
@@ -74,8 +75,9 @@ let dirty = false;
 /** Whether a design has been opened yet, which is what Carry on goes back to. */
 let started = false;
 /** Which screen is up under the bar. */
-let screen: "design" | "plan" = "design";
+let screen: "design" | "plan" | "model" = "design";
 let planView: FloorPlanView | undefined;
+let modelView: ModelView | undefined;
 
 /**
  * How long the confirmation of a save stays up. A save through the picker ends
@@ -181,13 +183,41 @@ const planHost: FloorPlanHost = {
   },
 };
 
-function showScreen(next: "design" | "plan"): void {
+/**
+ * The 3D screen. Its code is fetched the first time it is asked for, since it
+ * carries a drawing library far larger than the rest of the application.
+ */
+async function showModel(): Promise<void> {
+  if (modelView === undefined) {
+    const holder = find("#model");
+    holder.textContent = "Loading the 3D view…";
+    try {
+      const { renderModel } = await import("./floorplan/model");
+      // Asked for twice while loading, the first to arrive makes the view.
+      modelView ??= renderModel(holder, planHost);
+    } catch (error) {
+      console.error(error);
+      holder.textContent = "The 3D view could not start. It needs a browser with WebGL turned on.";
+      return;
+    }
+  }
+  if (screen === "model") modelView.refresh();
+}
+
+function showScreen(next: "design" | "plan" | "model"): void {
   screen = next;
   document.body.classList.toggle("at-plan", next === "plan");
+  document.body.classList.toggle("at-model", next === "model");
   find("#view-design").classList.toggle("on", next === "design");
   find("#view-plan").classList.toggle("on", next === "plan");
+  find("#view-model").classList.toggle("on", next === "model");
   if (next === "design") {
     render();
+    return;
+  }
+  if (next === "model") {
+    void showModel();
+    showState();
     return;
   }
   // A ship opening its floor plan for the first time starts with one empty
@@ -246,6 +276,9 @@ function load(next: Design, from?: FileHandle): void {
   if (screen === "plan") {
     showScreen("plan");
     planView?.fit();
+  } else if (screen === "model") {
+    modelView?.fit();
+    showScreen("model");
   }
 }
 
@@ -333,6 +366,7 @@ function wire(): void {
 
   find("#view-design").addEventListener("click", () => showScreen("design"));
   find("#view-plan").addEventListener("click", () => showScreen("plan"));
+  find("#view-model").addEventListener("click", () => showScreen("model"));
   // The floor plan's own keys: undo, turning a fitting, holding Space to move.
   for (const type of ["keydown", "keyup"] as const) {
     window.addEventListener(type, (event) => {

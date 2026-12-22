@@ -37,7 +37,7 @@ body {
 
 .landing { display: none; }
 body.at-landing { overflow: hidden; }
-body.at-landing .bar, body.at-landing .layout, body.at-landing .floorplan-screen { display: none; }
+body.at-landing .bar, body.at-landing .layout, body.at-landing .floorplan-screen, body.at-landing .model-screen { display: none; }
 body.at-landing .landing {
   position: fixed;
   inset: 0;
@@ -224,10 +224,11 @@ input[type="checkbox"] { accent-color: var(--accent); margin: 0; padding: 0; }
 .panel { overflow: auto; padding: 12px 16px; }
 
 /* The floor plan replaces the design and the sheet, under the same bar. */
-.floorplan-screen { display: none; }
-body.at-plan .layout { display: none; }
+.floorplan-screen, .model-screen { display: none; }
+body.at-plan .layout, body.at-model .layout { display: none; }
 body.at-plan .floorplan-screen { display: block; }
-body.at-plan #fold { display: none; }
+body.at-model .model-screen { display: block; }
+body.at-plan #fold, body.at-model #fold { display: none; }
 .panel-form { border-right: 1px solid var(--line); }
 .panel-sheet { background: var(--panel); max-width: 600px; }
 
@@ -460,9 +461,9 @@ ul.problems .note .tag { background: var(--note); color: #14161a; }
   .sheet-panel { margin-bottom: 8px; }
   .sheet-sub { margin-bottom: 4px; }
   ul.problems li { margin-bottom: 2px; }
-  .bar, .panel-form, .landing, .floorplan-screen { display: none !important; }
+  .bar, .panel-form, .landing, .floorplan-screen, .model-screen { display: none !important; }
   /* The sheet prints from either screen, the floor plan's included. */
-  body.at-landing .layout, body.at-plan .layout { display: block; }
+  body.at-landing .layout, body.at-plan .layout, body.at-model .layout { display: block; }
   .layout { display: block; height: auto; }
   .panel-sheet { background: #fff; max-width: none; overflow: visible; padding: 0; }
   textarea.notes { display: none; }

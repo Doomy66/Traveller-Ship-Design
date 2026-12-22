@@ -3,6 +3,10 @@
 The version in [package.json](package.json) is the one number that reaches a
 user. Dates are the day the release was tagged.
 
+## Unreleased
+
+- **Floor plans in 3D.** A 3D button beside Floor plan stands the ship up: every deck with its walls, doors and turrets, stacked in place with the lift shafts between them. Turn it, zoom in, pull the decks apart, lower the walls, or show one deck on its own; point at a room for its name and size. If a ship counts its decks from the keel, a button turns the stack over, and the ship remembers it. Export GLB saves the model, in metres, for Blender and other 3D software.
+
 ## 2.4.0 — 2026-12-21
 
 Floor plans for the book's ships, and a cargo carrier from Classic Traveller.

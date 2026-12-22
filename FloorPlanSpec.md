@@ -20,6 +20,7 @@ Built through FP6 on 2026-10-11. Section 11 lists what was settled by default an
 10. [The interface](#10-the-interface)
 11. [Open questions](#11-open-questions)
 12. [Geomorph tiles](#12-geomorph-tiles)
+13. [The model](#13-the-model)
 
 ---
 
@@ -193,7 +194,7 @@ These were settled by default when the first version was built, and any of them 
 
 11.1 **Size.** Ships up to about 5,000 tons, 10,000 squares, are what the first version is built for. Larger plans work but are drawn square by square, and the Azhanti's 120,000 squares will be slow. The book's coarser scale for very large ships is not yet offered.
 
-11.2 **Hull outline.** The outline of the ship is the outline of its squares. There is no separately drawn exterior.
+11.2 **Hull outline.** The outline of the ship is the outline of its squares. There is no separately drawn exterior, on the plan or on the model (FP 13).
 
 11.3 **Stamping.** A component is placed by painting its squares. A fitted room from the library is furniture placed on top, not a way to place the component.
 
@@ -210,3 +211,17 @@ These were settled by default when the first version was built, and any of them 
 12.4 Tiles are artwork, not ownership. A tile's squares still have to be painted with the component they hold, which tints the floor under the tile's lines and counts towards the component's target. Squares under a tile get no drawn walls, since the tile draws its own. An overlay tile, a transparent layer of cargo or vehicles meant to sit on another tile, covers no squares.
 
 12.5 Tiles are drawn above the floors and below the walls, fittings and labels, inverted on screen like the library and drawn as they are on paper. Later tiles draw over earlier ones. A tile can be moved, turned, flipped and removed with the Move tool, and goes with its deck when the deck is shifted, reordered or deleted.
+
+## 13. The model
+
+13.1 The plan can be looked round in three dimensions, from the 3D button beside Floor plan. The model is only a view of the plan: nothing on it is edited, and it is built again whenever the plan or the design changes. It is drawn with Three.js, fetched the first time the screen is opened, and needs a browser with WebGL.
+
+13.2 **What stands up.** Each deck's floor is its own drawing, rooms, furniture, tiles and names, laid flat. Its walls stand on it, a gap left for every opening, and a door or iris valve is a leaf in its own frame. The hull's outer walls are thicker and darker than the walls between rooms. A geomorph tile is only a picture, so the walls of the rooms under one stand up as well. Room names and furniture can each be left off, and a name may grow larger than on the plan where its room has space.
+
+13.3 **How the decks stack.** Decks sit one above another on their shared grid (FP 4.3.1), three metres floor to floor, and can be pulled apart. A plan's first deck is the top one, each later deck below it, unless the plan says its first deck is the bottom one, which the model's screen sets and the plan saves. A lift, hatch or stairs that lines up with one on the next deck (FP 6.1) shows as a shaft between them. A hold two decks high is drawn as two decks, so it has a floor between them.
+
+13.4 **Turrets.** Each weapon room of up to ten squares, a turret or a barbette, carries a mount and a pair of guns, whatever the weapon is. They point the way the ship does: from its manoeuvre drive to its bridge, along whichever axis the two are further apart on, or up the page when it has not got both.
+
+13.5 **Looking.** The view turns, moves and zooms, and Aft, Fore, Side and Top bring the whole ship into view from there. The walls' height is a slider, low to see in or full height to see the ship closed up. Each deck can be hidden, or shown on its own. Pointing at a room gives its name, deck and size.
+
+13.6 **Getting it out.** Export GLB saves the decks on show, as they stand, in metres, for Blender and other 3D software.

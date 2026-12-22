@@ -117,6 +117,8 @@ export interface FloorPlan {
   /** Geomorph tiles, in the order they were laid, so later ones draw over earlier ones. */
   readonly tiles: readonly PlacedTile[];
   readonly remembered: Readonly<Record<string, Remembered>>;
+  /** Where the first deck is in the ship. Absent means the top, with each later deck below it. FP 13.3. */
+  readonly firstDeck?: "bottom";
 }
 
 /**
@@ -641,5 +643,5 @@ export function readPlan(raw: unknown): FloorPlan | undefined {
       if (typeof it.label === "string" && typeof it.tons === "number") remembered[key] = { label: it.label, tons: it.tons };
     }
   }
-  return { version: PLAN_VERSION, decks, fixtures, tiles, remembered };
+  return { version: PLAN_VERSION, decks, fixtures, tiles, remembered, ...(value.firstDeck === "bottom" ? { firstDeck: "bottom" as const } : {}) };
 }

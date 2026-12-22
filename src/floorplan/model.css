@@ -1,0 +1,45 @@
+/* The floor plan in the round: the model, and its controls down the right. */
+
+.md {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 240px;
+  height: 100%;
+}
+
+/* The model takes whatever the bar leaves, however many lines the bar has run to. */
+@media screen {
+  body.at-model:not(.at-landing) { display: flex; flex-direction: column; height: 100vh; }
+  body.at-model .model-screen { flex: 1; min-height: 0; }
+}
+
+.md-canvas { position: relative; overflow: hidden; min-width: 0; min-height: 0; }
+.md-canvas canvas { position: absolute; inset: 0; display: block; cursor: grab; touch-action: none; }
+.md-canvas canvas:active { cursor: grabbing; }
+
+.md-tip {
+  position: absolute;
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--panel);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.md-message { position: absolute; inset: 40% 15% auto; margin: 0; text-align: center; color: var(--muted); }
+
+.md-side { overflow: auto; padding: 4px 12px 12px; background: var(--panel); border-left: 1px solid var(--line); }
+.md-side h2 { font-size: 13px; font-weight: 600; margin: 12px 0 6px; color: var(--accent); }
+.md-row { display: flex; gap: 6px; margin-bottom: 8px; }
+.md-row button { flex: 1; padding: 3px 0; }
+.md-slider { display: grid; grid-template-columns: 80px minmax(0, 1fr); align-items: center; gap: 8px; margin: 4px 0; }
+.md-slider input { width: 100%; padding: 0; accent-color: var(--accent); }
+.md-tick { display: flex; align-items: center; gap: 7px; margin: 4px 0; min-width: 0; }
+.md-deck { display: flex; justify-content: space-between; gap: 8px; }
+.md-deck button { padding: 0 8px; font-size: 11px; align-self: center; }
+.md-side > button { width: 100%; margin-top: 6px; }
+.md-hint { color: var(--faint); font-size: 12px; margin: 14px 0 0; }
+
+@media (max-width: 640px) {
+  .md { grid-template-columns: none; grid-template-rows: minmax(0, 1fr) 200px; }
+  .md-side { border-left: 0; border-top: 1px solid var(--line); }
+}

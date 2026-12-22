@@ -6332,7 +6332,9 @@
       }
     },
     "exterior": {
-      "style": "angular"
+      "style": "angular",
+      "nose": 11,
+      "split": true
     }
   },
   "marines": 12

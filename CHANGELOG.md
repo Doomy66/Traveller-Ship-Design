@@ -3,6 +3,12 @@
 The version in [package.json](package.json) is the one number that reaches a
 user. Dates are the day the release was tagged.
 
+## 2.6.1 — 2026-12-22
+
+Three example ships updated.
+
+- **The Farstrider Scout, Gremlin Strike Boat and Swan have their latest floor plans and looks.** The Farstrider gains a lower deck for its fuel and an angular hull. The Gremlin has split wings and a nose set to its own length. The Swan loses an empty third deck and has a smooth hull.
+
 ## 2.6.0 — 2026-12-22
 
 The Floor plan screen, reworked, and an exploration ship.

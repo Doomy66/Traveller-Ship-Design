@@ -6413,10 +6413,6 @@
           "42,3": "staterooms#16",
           "43,3": "staterooms#16"
         }
-      },
-      {
-        "name": "Deck 3",
-        "cells": {}
       }
     ],
     "fixtures": [
@@ -6683,14 +6679,6 @@
       },
       {
         "kind": "door",
-        "edge": "w",
-        "deck": 1,
-        "x": 14,
-        "y": 13,
-        "length": 2
-      },
-      {
-        "kind": "door",
         "edge": "n",
         "deck": 0,
         "x": 18,
@@ -6928,11 +6916,10 @@
       }
     },
     "exterior": {
+      "style": "smooth",
       "wings": 12,
       "hull": "#e5dce3",
-      "stripe": "#171dd9",
-      "style": "organic",
-      "split": true
+      "stripe": "#171dd9"
     }
   },
   "armour": {

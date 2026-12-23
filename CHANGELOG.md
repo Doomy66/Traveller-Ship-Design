@@ -3,6 +3,12 @@
 The version in [package.json](package.json) is the one number that reaches a
 user. Dates are the day the release was tagged.
 
+## 2.6.2 — 2026-12-23
+
+Two example ships updated.
+
+- **The Corsair and the Donosev Survey Scout have angular hulls.** The Corsair also has a red stripe, a nose set to its own length, and the bridge deck rearranged at the bow.
+
 ## 2.6.1 — 2026-12-22
 
 Three example ships updated.

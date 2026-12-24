@@ -3495,13 +3495,6 @@
       },
       {
         "kind": "door",
-        "edge": "n",
-        "deck": 1,
-        "x": 12,
-        "y": 18
-      },
-      {
-        "kind": "door",
         "edge": "w",
         "deck": 1,
         "x": 10,
@@ -3620,20 +3613,6 @@
         "y": 33
       },
       {
-        "kind": "door",
-        "edge": "n",
-        "deck": 1,
-        "x": 7,
-        "y": 27
-      },
-      {
-        "kind": "door",
-        "edge": "n",
-        "deck": 1,
-        "x": 12,
-        "y": 27
-      },
-      {
         "kind": "hatch",
         "rotation": 0,
         "deck": 0,
@@ -3646,6 +3625,87 @@
         "deck": 1,
         "x": 4,
         "y": 38
+      },
+      {
+        "kind": "door",
+        "deck": 1,
+        "x": 8,
+        "y": 44,
+        "edge": "n",
+        "length": 4
+      },
+      {
+        "kind": "door",
+        "deck": 0,
+        "x": 8,
+        "y": 42,
+        "edge": "n",
+        "length": 4
+      },
+      {
+        "kind": "door",
+        "deck": 1,
+        "x": 4,
+        "y": 44,
+        "edge": "n",
+        "length": 2
+      },
+      {
+        "kind": "door",
+        "deck": 1,
+        "x": 14,
+        "y": 44,
+        "edge": "n",
+        "length": 2
+      },
+      {
+        "kind": "iris",
+        "deck": 1,
+        "x": 13,
+        "y": 17,
+        "edge": "w"
+      },
+      {
+        "kind": "iris",
+        "deck": 1,
+        "x": 10,
+        "y": 17,
+        "edge": "w"
+      },
+      {
+        "kind": "iris",
+        "deck": 1,
+        "x": 12,
+        "y": 18,
+        "edge": "n"
+      },
+      {
+        "kind": "iris",
+        "deck": 1,
+        "x": 7,
+        "y": 33,
+        "edge": "n"
+      },
+      {
+        "kind": "iris",
+        "deck": 1,
+        "x": 7,
+        "y": 27,
+        "edge": "n"
+      },
+      {
+        "kind": "iris",
+        "deck": 1,
+        "x": 12,
+        "y": 27,
+        "edge": "n"
+      },
+      {
+        "kind": "iris",
+        "deck": 1,
+        "x": 12,
+        "y": 33,
+        "edge": "n"
       }
     ],
     "tiles": [],
@@ -3727,11 +3787,11 @@
         "tons": 108
       }
     },
+    "firstDeck": "bottom",
     "exterior": {
       "style": "angular",
-      "stripe": "#e5152a",
-      "nose": 6
-    },
-    "firstDeck": "bottom"
+      "nose": 0,
+      "stripe": "#e5152a"
+    }
   }
 }

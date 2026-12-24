@@ -3,7 +3,7 @@
 The version in [package.json](package.json) is the one number that reaches a
 user. Dates are the day the release was tagged.
 
-## Unreleased
+## 2.7.0 — 2026-12-24
 
 Slanted walls and rooms on the Floor plan screen, at 45 degrees and at two to one.
 

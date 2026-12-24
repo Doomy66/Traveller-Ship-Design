@@ -3,6 +3,14 @@
 The version in [package.json](package.json) is the one number that reaches a
 user. Dates are the day the release was tagged.
 
+## 2.11.0 — 2026-12-24
+
+The ship in hand is kept until you save it.
+
+- **A lost page no longer loses the ship.** Phones drop a page left in the background. The same tab now comes back to the ship as it was, on the screen it was on, and a ship left unsaved is under Carry on in a new tab. It is kept by the browser on your own machine and sent nowhere.
+- **A change leaves the page where it was** on a phone, where it went back to the top.
+- **The 3D view and the floor plan fit the ship again** when a phone is turned, and the 3D view no longer opens with the ship off the edge.
+
 ## 2.10.1 — 2026-12-24
 
 The designer works on a phone or tablet.

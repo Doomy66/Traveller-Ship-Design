@@ -42,14 +42,15 @@ describe("walls in the round", () => {
 });
 
 describe("floors in the round", () => {
-  it("cover every cell of every ship once, in far fewer pieces", () => {
+  it("cover every whole cell of every ship once, in far fewer pieces", () => {
     for (const { design } of CATALOGUE) {
       for (const deck of readPlan(design.floorPlan)?.decks ?? []) {
         const cells = deckCells(deck);
         const found = rectangles(cells);
         const covered = found.flatMap((r) => area(r.x, r.y, r.w, r.h).map(String));
         expect(new Set(covered).size).toBe(covered.length);
-        expect(covered.sort()).toEqual(cells.map(String).sort());
+        // The parts of cells along slanted walls are drawn by themselves.
+        expect(covered.sort()).toEqual(cells.filter((cell) => cell[2] === undefined).map(String).sort());
       }
     }
     expect(rectangles(area(0, 0, 4, 3))).toEqual([{ x: 0, y: 0, w: 4, h: 3 }]);

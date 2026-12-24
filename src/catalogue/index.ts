@@ -40,6 +40,7 @@ const ORIGINAL = new Set([
   "FOO3.ship",
   "Gremlin-Strike-Boat.ship",
   "Maul-class-Bombardment-Ship.ship",
+  "Mithgiladan-Trader.ship",
   "Roam-Pod.ship",
   "Rockhound-Prospector.ship",
   "Lodestar-Mining-Ship.ship",

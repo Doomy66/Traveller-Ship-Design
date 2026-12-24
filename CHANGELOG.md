@@ -3,6 +3,13 @@
 The version in [package.json](package.json) is the one number that reaches a
 user. Dates are the day the release was tagged.
 
+## 2.9.0 — 2026-12-24
+
+- **Suggest a layout lays out a whole ship.** The bridge goes across the bow, small rooms either side of the passages, turrets in pairs against the hull, the hold right across the ship, and the engines and manoeuvre drive at the stern. Crew decks go above the main deck, with the lift amidships. It is in the Deck menu on the Floor plan screen.
+- **Fuel tanks can be part of the suggested layout.** Tick the box beside the button; it is off to begin with.
+- **The Lodestar has a new floor plan**, laid out as an industrial miner: drone bay in the bow, cargo doors on both sides of two holds, an airlock at each end of the passage between them, and thrusters standing out from the stern.
+- **The Swan, Corsair and Gremlin Strike Boat have updated floor plans.**
+
 ## 2.8.0 — 2026-12-24
 
 - **A new ship: the Mithgiladan Trader.** A 200-ton jump-2 trader under Original designs, with a Far Trader's fittings on one broad deck whose corners are cut on slants, at 45 degrees at the bow and two to one at the stern. Name suggested by Mithgiladan Herald.

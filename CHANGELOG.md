@@ -3,6 +3,10 @@
 The version in [package.json](package.json) is the one number that reaches a
 user. Dates are the day the release was tagged.
 
+## 2.8.0 — 2026-12-24
+
+- **A new ship: the Mithgiladan Trader.** A 200-ton jump-2 trader under Original designs, with a Far Trader's fittings on one broad deck whose corners are cut on slants, at 45 degrees at the bow and two to one at the stern. Name suggested by Mithgiladan Herald.
+
 ## 2.7.1 — 2026-12-24
 
 - **Box, Brush and Slant stand side by side on the Floor plan screen**, with the one in use lit, instead of one button that changed its name.

@@ -55,6 +55,7 @@
 .fp-seg button.on { position: relative; }
 .fp-hint { margin: 0 12px 4px; color: var(--faint); font-size: 12px; }
 .fp-suggest { display: flex; align-items: center; gap: 8px; }
+.fp-suggest button { white-space: nowrap; }
 .fp-decks-label { color: var(--muted); font-size: 12px; white-space: nowrap; }
 .fp-decks { width: 3.5em; }
 .fp-tool.on, .fp-tab.on, .fp-symbol.on, .fp-chip.on, .fp-small.on { border-color: var(--accent); background: #3a3015; color: #f4dfa6; }

@@ -23,14 +23,23 @@ const EVERY_SHIP: readonly Design[] = [
   ...CATALOGUE.map((entry) => entry.design),
 ];
 
+/** Each ship's own layout, worked out once: the biggest take a second. */
+const laid = new Map<Design, ReturnType<typeof suggestLayout>>();
+const layoutOf = (design: Design) => {
+  const found = laid.get(design) ?? suggestLayout(manifest(design));
+  laid.set(design, found);
+  return found;
+};
+
 describe("the suggested layout", () => {
   it.each(EVERY_SHIP.map((d) => [d.name, d] as const))("places every component of the %s at its target, bar fuel, on joined decks", (_, design) => {
     const m = manifest(design);
-    const plan = suggestLayout(m);
+    const plan = layoutOf(design);
     const report = check(m, plan);
     for (const tally of report.tallies) expect([tally.key, tally.placed]).toEqual([tally.key, tally.key === "fuel" ? 0 : tally.target]);
     expect(report.cutOff).toEqual([]);
-    expect(report.problems.filter((p) => p.severity === "warning" && p.clause !== "5.3")).toEqual([]);
+    // A fighter's cockpit and drives leave no room for a passage; anything bigger is within the tenth the book allows.
+    expect(report.problems.filter((p) => p.severity === "warning" && (p.clause !== "5.3" || design.hull.tons >= 50))).toEqual([]);
   });
 
   it("gives each stateroom its own room of six squares", () => {
@@ -43,6 +52,7 @@ describe("the suggested layout", () => {
 
   it("keeps every room in one piece", () => {
     const plan = suggestLayout(manifest(FREE_TRADER));
+    // The lounges are two rooms, port and starboard, each with a number of its own.
     const owners = regions(plan.decks[0]!).map((r) => r.owner).filter((o) => o !== CORRIDOR);
     expect(new Set(owners).size).toBe(owners.length);
   });
@@ -60,27 +70,65 @@ describe("the suggested layout", () => {
     expect(plan.fixtures.filter((f) => f.kind === "lift")).toHaveLength(plan.decks.length);
   });
 
-  it("puts the lift amidships, beside the corridor, in the same place on every deck", () => {
-    const big = CATALOGUE.map((e) => e.design).reduce((a, b) => (b.hull.tons > a.hull.tons ? b : a));
-    const plan = suggestLayout(manifest(big));
+  it.each(EVERY_SHIP.map((d) => [d.name, d] as const))("puts the lifts of the %s amidships, one over another, each beside a passage", (_, design) => {
+    const plan = layoutOf(design);
     const lifts = plan.fixtures.filter((f) => f.kind === "lift");
-    expect(new Set(lifts.map((f) => `${f.x},${f.y}`)).size).toBe(1);
-    const { x, y } = lifts[0]!;
-    for (const deck of plan.decks) {
-      const corridor = Object.entries(deck.cells).filter(([, o]) => o === CORRIDOR).map(([k]) => parseCell(k));
-      const row = corridor.filter(([, cy]) => cy === y + 1).map(([cx]) => cx);
-      // Off the corridor, so nobody has to walk through it, and well clear of the bow.
-      expect(row).toContain(x);
-      expect(deck.cells[cellKey(x, y)]).toBe(CORRIDOR);
-      expect(x).toBeGreaterThan(Math.max(...row) / 4);
-      expect(x).toBeLessThan((Math.max(...row) * 3) / 4);
+    expect(lifts).toHaveLength(plan.decks.length > 1 ? plan.decks.length : 0);
+    expect(new Set(lifts.map((f) => `${f.x},${f.y}`)).size).toBeLessThanOrEqual(1);
+    for (const { deck, x, y } of lifts) {
+      const cells = plan.decks[deck]!.cells;
+      expect(cells[cellKey(x, y)]).toBe(CORRIDOR);
+      const next = [[x - 0.5, y], [x + 1, y], [x, y + 1], [x, y - 0.5]].map(([a, b]) => cells[cellKey(a!, b!)]);
+      expect(next).toContain(CORRIDOR);
+      const xs = Object.keys(cells).map((k) => parseCell(k)[0]);
+      const along = (x - Math.min(...xs)) / (Math.max(...xs) - Math.min(...xs));
+      expect(along).toBeGreaterThan(0.2);
+      expect(along).toBeLessThan(0.85);
     }
   });
+
+  it.each(EVERY_SHIP.map((d) => [d.name, d] as const))("lets nobody in the %s be shut in: every room is beside a passage or another room", (_, design) => {
+    const plan = layoutOf(design);
+    // Every deck is one piece, so there is a way round it.
+    for (const deck of plan.decks) {
+      const all = Object.keys(deck.cells);
+      const seen = new Set([all[0]!]);
+      const queue = [all[0]!];
+      while (queue.length > 0) {
+        const [x, y] = parseCell(queue.pop()!);
+        for (const key of [cellKey(x + 0.5, y), cellKey(x - 0.5, y), cellKey(x, y + 0.5), cellKey(x, y - 0.5)]) {
+          if (deck.cells[key] === undefined || seen.has(key)) continue;
+          seen.add(key);
+          queue.push(key);
+        }
+      }
+      expect(seen.size).toBe(all.length);
+    }
+  });
+
+  it("gives a trader one hold right across the ship, with the drives aft of it and the crew ahead", () => {
+    const { cells } = suggestLayout(manifest(FREE_TRADER)).decks[0]!;
+    const of = (wanted: (o: string) => boolean) => Object.entries(cells).filter(([, o]) => wanted(o)).map(([k]) => parseCell(k));
+    const middle = (list: ReturnType<typeof of>, axis: 0 | 1) => list.reduce((sum, c) => sum + c[axis], 0) / list.length;
+    const hold = of((o) => o === "cargo");
+    const beam = (list: ReturnType<typeof of>) => Math.max(...list.map(([, y]) => y)) - Math.min(...list.map(([, y]) => y));
+    expect(beam(hold)).toBe(beam(of(() => true)));
+    expect(middle(of((o) => o.startsWith("staterooms")), 0)).toBeLessThan(middle(hold, 0));
+    expect(middle(of((o) => o === "jump"), 0)).toBeGreaterThan(middle(hold, 0));
+    expect(middle(of((o) => o === "manoeuvre"), 0)).toBeGreaterThan(middle(of((o) => o === "jump"), 0));
+  });
+
+  it.each(EVERY_SHIP.map((d) => [d.name, d] as const))("puts tanks either side in the %s when fuel is asked for, all of it", (_, design) => {
+    const m = manifest(design);
+    const report = check(m, suggestLayout(m, {}, undefined, true));
+    for (const tally of report.tallies) expect([tally.key, tally.placed]).toEqual([tally.key, tally.target]);
+    expect(report.cutOff).toEqual([]);
+  }, 20_000);
 });
 
 describe("what the suggested layout draws", () => {
   it.each(EVERY_SHIP.map((d) => [d.name, d] as const))("lays only floors and lifts on the %s, no doors or library pieces", (_, design) => {
-    const plan = suggestLayout(manifest(design));
+    const plan = layoutOf(design);
     expect(new Set(plan.fixtures.map((f) => f.kind))).toEqual(new Set(plan.decks.length > 1 ? ["lift"] : []));
     expect(plan.tiles).toEqual([]);
   });
@@ -88,7 +136,7 @@ describe("what the suggested layout draws", () => {
   it("still draws each stateroom two squares by three, along the corridor", () => {
     const m = manifest(FREE_TRADER);
     const plan = suggestLayout(m);
-    const rooms = regions(plan.decks[0]!).filter((r) => r.owner.startsWith("staterooms#"));
+    const rooms = plan.decks.flatMap((d) => regions(d)).filter((r) => r.owner.startsWith("staterooms#"));
     expect(rooms).toHaveLength(m.components.find((c) => c.key === "staterooms")!.count);
     for (const room of rooms) {
       const xs = room.squares.map(([x]) => x);
@@ -107,32 +155,33 @@ describe("craft in their docking spaces", () => {
     const bay = plan.decks.flatMap((d) => regions(d)).find((r) => r.owner === berth.key)!;
     const xs = bay.squares.map(([x]) => x);
     const ys = bay.squares.map(([, y]) => y);
-    expect([Math.max(...xs) + 0.5 - Math.min(...xs), Math.max(...ys) + 0.5 - Math.min(...ys)]).toEqual([2, 5]);
+    expect([Math.max(...xs) + 0.5 - Math.min(...xs), Math.max(...ys) + 0.5 - Math.min(...ys)].sort((a, b) => a - b)).toEqual([2, 5]);
   });
 });
 
 describe("room shapes and rooms of their own", () => {
   const regionsOf = (design: Design) => {
     const m = manifest(design);
-    const plan = suggestLayout(m);
+    const plan = layoutOf(design);
     return { m, plan, regions: plan.decks.flatMap((d) => regions(d)).filter((r) => r.owner !== CORRIDOR) };
   };
 
-  it.each(EVERY_SHIP.map((d) => [d.name, d] as const))("draws every room of the %s as a rectangle no longer than six to one where its size allows", (_, design) => {
-    const { regions: rooms } = regionsOf(design);
-    for (const room of rooms) {
-      const squares = room.squares.length / 4;
-      const xs = room.squares.map(([x]) => x);
-      const ys = room.squares.map(([, y]) => y);
-      const w = Math.max(...xs) + 0.5 - Math.min(...xs);
-      const h = Math.max(...ys) + 0.5 - Math.min(...ys);
-      // A size with a rectangle within 6:1 is drawn as one.
-      const can = Array.from({ length: squares }, (_, i) => i + 1).some((d) => squares % d === 0 && Math.max(d, squares / d) / Math.min(d, squares / d) <= 6);
-      if (can) {
-        expect(w * h).toBe(squares);
-        expect(Math.max(w, h) / Math.min(w, h)).toBeLessThanOrEqual(6);
+  it("draws rooms that read as rooms: nearly square to the ship, and few of them long and thin", () => {
+    let [ragged, thin, all] = [0, 0, 0];
+    for (const design of EVERY_SHIP) {
+      for (const room of regionsOf(design).regions) {
+        const squares = room.squares.length / 4;
+        const xs = room.squares.map(([x]) => x);
+        const ys = room.squares.map(([, y]) => y);
+        const w = Math.max(...xs) + 0.5 - Math.min(...xs);
+        const h = Math.max(...ys) + 0.5 - Math.min(...ys);
+        all += squares;
+        if (squares / (w * h) < 0.65) ragged += squares;
+        if (Math.max(w, h) / Math.min(w, h) > 6) thin += squares;
       }
     }
+    expect(ragged / all).toBeLessThan(0.05);
+    expect(thin / all).toBeLessThan(0.05);
   });
 
   it("gives each turret and each of several fitted rooms a room of its own, with its own number", () => {

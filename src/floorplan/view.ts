@@ -710,9 +710,10 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
   const suggestRow = () =>
     el("div", { class: "fp-suggest" }, [
       button("Suggest a layout", suggest, {
-        title: "Lay every component down as a room along a corridor, to move about from there. Undo puts back what was here.",
+        title: "Lay the whole ship out, bridge to drives, to change from there. Undo puts back what was here.",
       }),
       decksBox(),
+      fuelBox(),
     ]);
 
   /** What to do first, on a ship with nothing laid out. FP 10.11. */
@@ -727,7 +728,6 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
     );
   }
 
-  /** A first layout from the manifest, in place of whatever is drawn. FP 7.9. */
   /** The decks the suggested layout is to have, if changed from the number it offers. FP 7.9. */
   let layoutDecks: number | undefined;
 
@@ -751,11 +751,22 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
     return el("label", { class: "fp-decks-label" }, [box, " decks"]);
   }
 
+  /** Whether the suggested layout draws the fuel, which a plan may leave off. FP 3.5. */
+  let layoutFuel = false;
+
+  function fuelBox(): HTMLElement {
+    const box = el("input", { type: "checkbox" }) as HTMLInputElement;
+    box.checked = layoutFuel;
+    box.addEventListener("change", () => (layoutFuel = box.checked));
+    return el("label", { class: "fp-decks-label", title: "Draw the fuel tanks as well, either side of the ship ahead of the engines" }, [box, " fuel tanks"]);
+  }
+
+  /** A first layout from the manifest, in place of whatever is drawn. FP 7.9. */
   function suggest(): void {
     if (!nothingDrawn() && !confirm("Replace this plan with a suggested layout? Undo will bring it back.")) return;
     deck = 0;
     openMenu = undefined;
-    commit(suggestLayout(host.manifest, plan().remembered, layoutDecks ?? suggestedDecks(host.manifest)));
+    commit(suggestLayout(host.manifest, plan().remembered, layoutDecks ?? suggestedDecks(host.manifest), layoutFuel));
     fit();
   }
 

@@ -54,7 +54,7 @@
 .fp-seg button:last-child { border-radius: 0 4px 4px 0; }
 .fp-seg button.on { position: relative; }
 .fp-hint { margin: 0 12px 4px; color: var(--faint); font-size: 12px; }
-.fp-suggest { display: flex; align-items: center; gap: 8px; }
+.fp-suggest { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .fp-suggest button { white-space: nowrap; }
 .fp-decks-label { color: var(--muted); font-size: 12px; white-space: nowrap; }
 .fp-decks { width: 3.5em; }

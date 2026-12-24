@@ -34,7 +34,8 @@ import type { Bounds, Region } from "./geometry";
 import { bounds, middleOf, regions, storedEdge, walls } from "./geometry";
 import type { IconName } from "./icons";
 import { icon } from "./icons";
-import { suggestedDecks, suggestLayout } from "./layout";
+import { fitOut } from "./fittings";
+import { LAYOUT_SHAPES, suggestedDecks, suggestLayout, type LayoutShape } from "./layout";
 import type { Component, ComponentGroup, Manifest } from "./manifest";
 import { squaresPerRoom } from "./manifest";
 import type { AccessKind, Cell, EdgeFixture, EdgeKind, Fixture, FloorPlan, Group, Owner, PlacedTile, Rotation, Stretch } from "./plan";
@@ -707,14 +708,24 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
   const nothingDrawn = () => plan().decks.every((d) => Object.keys(d.cells).length === 0) && plan().fixtures.length === 0 && plan().tiles.length === 0;
 
   /** The button that lays the ship out, and how many decks to use. */
-  const suggestRow = () =>
-    el("div", { class: "fp-suggest" }, [
+  const suggestRow = () => {
+    const fuel = tickBox("fuel tanks", "Draw the fuel tanks as well, round the engines, or as the wings of a winged ship", layoutFuel || layoutShape === "wings", (on) => (layoutFuel = on));
+    const fuelBox = fuel.querySelector("input")!;
+    fuelBox.disabled = layoutShape === "wings";
+    return el("div", { class: "fp-suggest" }, [
       button("Suggest a layout", suggest, {
         title: "Lay the whole ship out, bridge to drives, to change from there. Undo puts back what was here.",
       }),
+      shapeBox(() => {
+        // Wings are tanks, so they come with the fuel drawn.
+        fuelBox.disabled = layoutShape === "wings";
+        fuelBox.checked = layoutFuel || layoutShape === "wings";
+      }),
       decksBox(),
-      fuelBox(),
+      fuel,
+      tickBox("doors and fittings", "Put in doors, airlocks and furniture as well", layoutFitted, (on) => (layoutFitted = on)),
     ]);
+  };
 
   /** What to do first, on a ship with nothing laid out. FP 10.11. */
   function drawStart(): void {
@@ -752,13 +763,32 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
   }
 
   /** Whether the suggested layout draws the fuel, which a plan may leave off. FP 3.5. */
-  let layoutFuel = false;
+  let layoutFuel = true;
+  /** Whether it has doors and fittings. FP 7.9.4. */
+  let layoutFitted = false;
+  /** The shape it is laid out to, if not the one that suits the hull. FP 7.9.3. */
+  let layoutShape: LayoutShape | undefined;
 
-  function fuelBox(): HTMLElement {
+  const SHAPE_NAMES: Readonly<Record<LayoutShape, string>> = { box: "Box", taper: "Tapered bow", wedge: "Wedge", wings: "Winged", tube: "Tube" };
+
+  function tickBox(name: string, title: string, on: boolean, change: (on: boolean) => void): HTMLElement {
     const box = el("input", { type: "checkbox" }) as HTMLInputElement;
-    box.checked = layoutFuel;
-    box.addEventListener("change", () => (layoutFuel = box.checked));
-    return el("label", { class: "fp-decks-label", title: "Draw the fuel tanks as well, either side of the ship ahead of the engines" }, [box, " fuel tanks"]);
+    box.checked = on;
+    box.addEventListener("change", () => change(box.checked));
+    return el("label", { class: "fp-decks-label", title }, [box, ` ${name}`]);
+  }
+
+  function shapeBox(changed: () => void): HTMLElement {
+    const box = el("select", { "aria-label": "Shape of the suggested layout", title: "The shape of the ship; the first suits her hull" }, [
+      el("option", { value: "" }, ["Shape to suit"]),
+      ...LAYOUT_SHAPES.map((shape) => el("option", { value: shape }, [SHAPE_NAMES[shape]])),
+    ]) as HTMLSelectElement;
+    box.value = layoutShape ?? "";
+    box.addEventListener("change", () => {
+      layoutShape = LAYOUT_SHAPES.find((s) => s === box.value);
+      changed();
+    });
+    return box;
   }
 
   /** A first layout from the manifest, in place of whatever is drawn. FP 7.9. */
@@ -766,7 +796,8 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
     if (!nothingDrawn() && !confirm("Replace this plan with a suggested layout? Undo will bring it back.")) return;
     deck = 0;
     openMenu = undefined;
-    commit(suggestLayout(host.manifest, plan().remembered, layoutDecks ?? suggestedDecks(host.manifest), layoutFuel));
+    const laid = suggestLayout(host.manifest, plan().remembered, layoutDecks ?? suggestedDecks(host.manifest), layoutFuel, layoutShape);
+    commit(layoutFitted ? fitOut(host.manifest, laid) : laid);
     fit();
   }
 
@@ -2551,6 +2582,7 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
       openMenu = undefined;
       renaming = false;
       layoutDecks = undefined;
+      layoutShape = undefined;
       undo.length = 0;
       redo.length = 0;
       draw();

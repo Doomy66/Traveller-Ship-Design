@@ -11,7 +11,8 @@ import { PATROL_CORVETTE } from "../fixtures/patrolCorvette";
 import { SCOUT_COURIER } from "../fixtures/scoutCourier";
 import { check } from "./check";
 import { regions } from "./geometry";
-import { suggestedDecks, suggestLayout } from "./layout";
+import { fitOut } from "./fittings";
+import { LAYOUT_SHAPES, suggestedDecks, suggestLayout } from "./layout";
 import { manifest } from "./manifest";
 import { CORRIDOR, cellKey, parseCell } from "./plan";
 
@@ -28,6 +29,13 @@ const laid = new Map<Design, ReturnType<typeof suggestLayout>>();
 const layoutOf = (design: Design) => {
   const found = laid.get(design) ?? suggestLayout(manifest(design));
   laid.set(design, found);
+  return found;
+};
+
+const fuelled = new Map<Design, ReturnType<typeof suggestLayout>>();
+const fuelledLayoutOf = (design: Design) => {
+  const found = fuelled.get(design) ?? suggestLayout(manifest(design), {}, undefined, true);
+  fuelled.set(design, found);
   return found;
 };
 
@@ -52,8 +60,8 @@ describe("the suggested layout", () => {
 
   it("keeps every room in one piece", () => {
     const plan = suggestLayout(manifest(FREE_TRADER));
-    // The lounges are two rooms, port and starboard, each with a number of its own.
-    const owners = regions(plan.decks[0]!).map((r) => r.owner).filter((o) => o !== CORRIDOR);
+    // The thrusters stand either side of the stern. The lounges are two rooms, port and starboard, each with a number of its own.
+    const owners = regions(plan.decks[0]!).map((r) => r.owner).filter((o) => o !== CORRIDOR && o !== "manoeuvre");
     expect(new Set(owners).size).toBe(owners.length);
   });
 
@@ -91,13 +99,14 @@ describe("the suggested layout", () => {
     const plan = layoutOf(design);
     // Every deck is one piece, so there is a way round it.
     for (const deck of plan.decks) {
-      const all = Object.keys(deck.cells);
+      const all = [...new Set(Object.keys(deck.cells).map((k) => cellKey(...(parseCell(k).slice(0, 2) as [number, number]))))];
+      const there = new Set(all);
       const seen = new Set([all[0]!]);
       const queue = [all[0]!];
       while (queue.length > 0) {
         const [x, y] = parseCell(queue.pop()!);
         for (const key of [cellKey(x + 0.5, y), cellKey(x - 0.5, y), cellKey(x, y + 0.5), cellKey(x, y - 0.5)]) {
-          if (deck.cells[key] === undefined || seen.has(key)) continue;
+          if (!there.has(key) || seen.has(key)) continue;
           seen.add(key);
           queue.push(key);
         }
@@ -120,7 +129,7 @@ describe("the suggested layout", () => {
 
   it.each(EVERY_SHIP.map((d) => [d.name, d] as const))("puts tanks either side in the %s when fuel is asked for, all of it", (_, design) => {
     const m = manifest(design);
-    const report = check(m, suggestLayout(m, {}, undefined, true));
+    const report = check(m, fuelledLayoutOf(design));
     for (const tally of report.tallies) expect([tally.key, tally.placed]).toEqual([tally.key, tally.target]);
     expect(report.cutOff).toEqual([]);
   }, 20_000);
@@ -225,5 +234,63 @@ describe("the number of decks", () => {
     const plan = suggestLayout(manifest(SCOUT_COURIER), {}, 40);
     expect(plan.decks).toHaveLength(40);
     expect(plan.decks.filter((d) => Object.keys(d.cells).length === 0).length).toBeGreaterThan(0);
+  });
+});
+
+describe("the shapes a ship can be laid out to", () => {
+  const some = EVERY_SHIP.filter((d) => d.hull.tons >= 100 && d.hull.tons <= 2000).filter((_, i) => i % 3 === 0);
+  it.each(LAYOUT_SHAPES)("places everything exactly as a %s", (shape) => {
+    for (const design of some) {
+      const m = manifest(design);
+      const report = check(m, suggestLayout(m, {}, undefined, true, shape));
+      for (const tally of report.tallies) expect([design.name, tally.key, tally.placed]).toEqual([design.name, tally.key, tally.target]);
+      expect(report.cutOff).toEqual([]);
+    }
+  }, 60_000);
+
+  const size = (shape: (typeof LAYOUT_SHAPES)[number]) => {
+    const plan = suggestLayout(manifest(PATROL_CORVETTE), {}, 2, true, shape);
+    const cells = plan.decks.flatMap((d) => Object.keys(d.cells)).map(parseCell);
+    const [xs, ys] = [cells.map(([x]) => x), cells.map(([, y]) => y)];
+    return { plan, long: Math.max(...xs) - Math.min(...xs), broad: Math.max(...ys) - Math.min(...ys) };
+  };
+
+  it("makes a tube longer for its breadth than a box, and a wedge shorter", () => {
+    const [tube, box, wedge] = (["tube", "box", "wedge"] as const).map((s) => size(s)).map((s) => s.long / s.broad);
+    expect(tube!).toBeGreaterThan(box! * 1.3);
+    expect(wedge!).toBeLessThan(box!);
+  });
+
+  it("puts a winged ship's tanks out past everything else, fuel asked for or not", () => {
+    const plan = suggestLayout(manifest(PATROL_CORVETTE), {}, 2, false, "wings");
+    const reach = (fuel: boolean) => Math.max(...plan.decks.flatMap((d) => Object.entries(d.cells)).filter(([, o]) => (o === "fuel") === fuel).map(([k]) => parseCell(k)[1]));
+    expect(reach(true)).toBeGreaterThan(reach(false) + 3);
+  });
+
+  it("cuts the bow on a slant rather than in steps", () => {
+    for (const shape of LAYOUT_SHAPES) expect(Object.keys(size(shape).plan.decks[0]!.cells).some((k) => parseCell(k)[2] !== undefined)).toBe(true);
+  });
+});
+
+describe("doors and fittings", () => {
+  const some = EVERY_SHIP.filter((d) => d.hull.tons >= 100 && d.hull.tons <= 2000);
+  it.each(some.map((d) => [d.name, d] as const))("gives every room of the %s a way in, a way off the ship, and nothing outside a room", (_, design) => {
+    const m = manifest(design);
+    const bare = fuelledLayoutOf(design);
+    const plan = fitOut(m, bare);
+    expect(plan.decks).toEqual(bare.decks);
+    expect(check(m, plan).problems).toEqual(check(m, bare).problems);
+    plan.decks.forEach((deck, i) => {
+      const ways = plan.fixtures.filter((f) => f.deck === i && (f.kind === "door" || f.kind === "iris"));
+      const beside = new Set(ways.flatMap((f) => {
+        if (!("edge" in f)) return [];
+        const [dx, dy] = f.edge === "n" ? [0, -0.5] : [-0.5, 0];
+        return [cellKey(f.x, f.y), cellKey(f.x + dx, f.y + dy)];
+      }));
+      for (const room of regions(deck)) if (room.owner !== CORRIDOR && room.squares.length >= 8) expect([room.owner, room.squares.some(([x, y]) => beside.has(cellKey(x, y)))]).toEqual([room.owner, true]);
+      for (const f of plan.fixtures) if (f.deck === i && f.kind === "symbol") expect(deck.cells[cellKey(f.x, f.y)]).toBeDefined();
+    });
+    const outer = plan.fixtures.filter((f) => f.kind === "iris" && "edge" in f && [[0, 0], f.edge === "n" ? [0, -0.5] : [-0.5, 0]].some(([dx, dy]) => regions(plan.decks[f.deck]!).every((r) => r.squares.every(([x, y]) => x !== f.x + dx! || y !== f.y + dy!))));
+    expect(outer.length).toBeGreaterThan(0);
   });
 });

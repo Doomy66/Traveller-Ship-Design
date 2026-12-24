@@ -11,8 +11,8 @@
  * Several ways of laying the ship are tried, wider and narrower, and the one
  * whose rooms and hull have the best shapes is kept.
  *
- * It lays floors and the lifts between decks: no doors, which are the
- * designer's to place, and no library pieces. Where a component is plainly one
+ * It lays floors and the lifts between decks: doors and library pieces are
+ * added by fittings.ts, if they are asked for. Where a component is plainly one
  * of the library's fitted rooms at its size, the room takes that room's shape,
  * so the piece can be laid on it after. Fuel is left for the designer, since a
  * plan need not show it (FP 3.5), unless it is asked for.
@@ -26,8 +26,8 @@
 
 import type { Component, Manifest } from "./manifest";
 import { SQUARES_PER_TON } from "./manifest";
-import type { Deck, Fixture, FloorPlan, Owner } from "./plan";
-import { CORRIDOR, PLAN_VERSION, cellKey, instanceOwner } from "./plan";
+import type { Deck, Fixture, FloorPlan, Half, Owner } from "./plan";
+import { CORRIDOR, PLAN_VERSION, baseKey, cellKey, instanceOwner } from "./plan";
 import { symbolById } from "./symbols";
 
 /** How deep the crew's rooms are, back from the passage: a stateroom's three squares. */
@@ -38,8 +38,27 @@ const LANE = CABIN * 2 + 2;
 const BIG = 36;
 /** Squares over which a lounge or a freezer of low berths is made into two. */
 const LOUNGE = 24;
-/** Length for beam the hull is drawn towards. */
-const SLENDER = 2.6;
+/** The shapes the ship can be laid out to. FP 7.9.3. */
+export const LAYOUT_SHAPES = ["box", "taper", "wedge", "wings", "tube"] as const;
+export type LayoutShape = (typeof LAYOUT_SHAPES)[number];
+
+interface Outline {
+  /** Length for beam the hull is drawn towards. */
+  readonly slender: number;
+  /** How much of the beam the bow starts with. */
+  readonly bow: number;
+  /** Rows the bow widens by for each column aft: 1 is 45 degrees, a half is two along for one across. */
+  readonly slope: 1 | 0.5;
+  /** The most passages side by side on the crew's decks. */
+  readonly lanes: number;
+}
+const OUTLINES: Readonly<Record<LayoutShape, Outline>> = {
+  box: { slender: 2.6, bow: 0.6, slope: 1, lanes: 4 },
+  taper: { slender: 2.6, bow: 0.4, slope: 0.5, lanes: 4 },
+  wedge: { slender: 1.5, bow: 0.22, slope: 0.5, lanes: 4 },
+  wings: { slender: 3.4, bow: 0.4, slope: 0.5, lanes: 2 },
+  tube: { slender: 5.5, bow: 0.5, slope: 1, lanes: 1 },
+};
 /** Squares there should be to a deck before another is worth having. */
 const LEAST_DECK = 50;
 
@@ -156,11 +175,55 @@ const cellsIn = (pieces: readonly (Piece | undefined)[]): number => pieces.reduc
 
 type SideOf = -1 | 1;
 
+/** How much of a cell is there: all of it, or the part a slanted wall leaves. */
+const shareOf = (half: Half | undefined): number => (half === undefined ? 1 : half.length === 2 ? 0.5 : half.endsWith("f") || half.endsWith("t") ? 0.25 : 0.75);
+
+/** Rows by columns that so many cells make, set into the side of a room by a passage, neither less than a square. */
+function alcove(cells: number, rows: number, columns: number, even = false): readonly [number, number] | undefined {
+  let best: readonly [number, number] | undefined;
+  for (let p = 2; p <= Math.min(rows, cells / 2); p += even ? 2 : 1) {
+    const q = cells / p;
+    if (Number.isInteger(q) && q <= columns && (best === undefined || Math.abs(p - q) < Math.abs(best[0] - best[1]))) best = [p, q];
+  }
+  return best;
+}
+
 /** One deck as it is laid. */
 class Floor {
   readonly cells = new Map<number, Owner>();
+  /** The cells the ship's slanted sides cut, and the part of each that is inside. */
+  readonly halves = new Map<number, Half>();
+  weight(x: number, y: number): number {
+    return shareOf(this.halves.get(Floor.at(x, y)));
+  }
+  /** What is free down one column of those rows. */
+  free(x: number, rows: readonly number[]): number {
+    return rows.reduce((sum, y) => sum + (this.has(x, y) ? 0 : this.weight(x, y)), 0);
+  }
+  /** The bow, from `start` rows either side of the middle at `from` out to `half`. */
+  taper(half: number, from: number, start: number, slope: 1 | 0.5): void {
+    const first = Math.max(2, Math.min(half, start));
+    const steps = half - first;
+    for (let k = 0; k < steps; k++) {
+      const row = first + k;
+      if (slope === 1) {
+        this.halves.set(Floor.at(from + k, -1 - row), "se");
+        this.halves.set(Floor.at(from + k, row), "ne");
+      } else {
+        for (const [i, port, star] of [[0, "sef", "nef"], [1, "seF", "neF"]] as const) {
+          this.halves.set(Floor.at(from + k * 2 + i, -1 - row), port);
+          this.halves.set(Floor.at(from + k * 2 + i, row), star);
+        }
+      }
+    }
+    this.edge = (x) => (x < from ? first : Math.min(half, first + Math.floor((x - from) * slope) + 1));
+  }
   /** Where the lift stands, once it does. */
   lift: number | undefined;
+  /** Where the engines end. */
+  stern = 0;
+  /** What is wrong with it that its shapes do not show. */
+  flaw = 0;
   /** Rows out from the middle the ship reaches at each x: `edge` is the first row beyond it. */
   edge: (x: number) => number = () => 0;
   static at = (x: number, y: number): number => (x + 4096) * 8192 + y + 4096;
@@ -178,9 +241,9 @@ class Floor {
     for (let i = x; ; i++) {
       for (const y of rows(i)) {
         if (this.has(i, y)) continue;
-        if (left === 0) return i;
+        if (left <= 0) return i;
         this.cells.set(Floor.at(i, y), owner);
-        left -= 1;
+        left -= this.weight(i, y);
       }
       if (i - x > 6000) return i;
     }
@@ -195,6 +258,23 @@ class Floor {
   /** Every row, from the middle out. */
   across(): (x: number) => readonly number[] {
     return (x) => Array.from({ length: this.edge(x) * 2 }, (_, i) => (i % 2 === 0 ? i / 2 : -(i + 1) / 2));
+  }
+  /**
+   * As `run`, squared off at its aft end: what the last column has over is let
+   * into the passage it is beside, as a corner of the room next to it. `rows`
+   * run from the passage out.
+   */
+  square(owner: Owner, cells: number, x: number, rows: (x: number) => readonly number[]): number {
+    let [area, end] = [0, x];
+    while (area < cells && end - x < 6000) area += this.free(end, rows(end++));
+    const over = Math.floor(area - cells + 1e-9);
+    const corner = over > 0 ? alcove(over, rows(end - 1).length - 2, end - x - 2) : undefined;
+    if (corner !== undefined) {
+      const [p, q] = corner;
+      const spots = Array.from({ length: q }, (_, i) => end - 1 - i).flatMap((i) => rows(i).slice(0, p).map((y) => [i, y] as const));
+      if (spots.length === over && spots.every(([i, y]) => !this.has(i, y) && this.weight(i, y) === 1)) for (const [i, y] of spots) this.cells.set(Floor.at(i, y), CORRIDOR);
+    }
+    return this.run(owner, cells, x, rows);
   }
   /** The lift's square, just to port of the middle passage. */
   putLift(x: number): void {
@@ -222,6 +302,9 @@ interface Choice {
   readonly half: number;
   /** Fill in no odd corners with passage, for a ship with little room to spare. */
   readonly tight: boolean;
+  readonly shape: LayoutShape;
+  /** Rows more, or fewer, that the bow is cut back by than its shape has. */
+  readonly cut: number;
 }
 
 /** The turrets put in among the rooms in pairs, evenly from bow to stern. */
@@ -240,17 +323,50 @@ function withMounts(rooms: readonly Piece[], mounts: readonly Piece[]): (readonl
 /** The width along the passage a piece takes. */
 const widthOf = (p: Piece): number => p.shape?.[0] ?? Math.ceil(p.cells / CABIN);
 
+/** The bridge across the bow, its corners cut on a slant where that comes out exact. */
+function layBridge(floor: Floor, bridge: Piece, most: number): void {
+  let best: { half: number; long: number; cut: number; tall: boolean; off: number } | undefined;
+  for (let half = 4; half <= most; half++) {
+    for (const tall of [false, true]) {
+      for (let cut = 1; cut * (tall ? 2 : 1) <= half - 2; cut++) {
+        const long = (bridge.cells + cut * cut * (tall ? 2 : 1)) / (half * 2);
+        if (!Number.isInteger(long) || long < cut + 2 || long < 5) continue;
+        const depth = cut * (tall ? 2 : 1);
+        const off = Math.abs(Math.log((half * 2) / long / 1.2)) + (half < most ? 0.25 : 0) + Math.abs(depth / half - 0.5) * 0.6;
+        if (best === undefined || off < best.off) best = { half, long, cut, tall, off };
+      }
+    }
+  }
+  if (best !== undefined && best.off < 1.1) {
+    const { half, long, cut, tall } = best;
+    for (let i = 0; i < long; i++) {
+      const x = i - long;
+      const rise = tall ? 2 : 1;
+      const edge = i < cut ? half - (cut - i) * rise : half;
+      floor.box(bridge.owner, x, -edge, 1, edge * 2);
+      if (i >= cut) continue;
+      const parts: readonly (readonly [Half, Half])[] = tall ? [["seT", "neT"], ["set", "net"]] : [["se", "ne"]];
+      parts.forEach(([port, star], k) => {
+        floor.halves.set(Floor.at(x, -edge - 1 - k), port);
+        floor.halves.set(Floor.at(x, edge + k), star);
+      });
+      floor.box(bridge.owner, x, -edge - rise, 1, rise);
+      floor.box(bridge.owner, x, edge, 1, rise);
+    }
+    return;
+  }
+  const half = acrossMiddle(bridge.cells, most, 1.2);
+  const long = Math.ceil(bridge.cells / (half * 2));
+  // What does not make a whole column is ahead, in the middle of the bow.
+  let left = bridge.cells;
+  for (let x = -1; x >= -long; x--) for (let i = 0; i < half * 2 && left > 0; i++, left--) floor.box(bridge.owner, x, i % 2 === 0 ? i / 2 : -(i + 1) / 2, 1, 1);
+}
+
 /** The bridge across the bow, then rooms either side of a passage, or of several. Gives where it ends. */
 function layCrew(floor: Floor, bridge: Piece | undefined, rooms: readonly Piece[], mounts: readonly Piece[], choice: Choice, lift: boolean): number {
   const { lanes, tight } = choice;
   const top = (-LANE / 2) * lanes;
-  if (bridge !== undefined) {
-    const half = acrossMiddle(bridge.cells, (LANE / 2) * lanes, 1.2);
-    const long = Math.ceil(bridge.cells / (half * 2));
-    // What does not make a whole column is ahead, in the middle of the bow.
-    let left = bridge.cells;
-    for (let x = -1; x >= -long; x--) for (let i = 0; i < half * 2 && left > 0; i++, left--) floor.box(bridge.owner, x, i % 2 === 0 ? i / 2 : -(i + 1) / 2, 1, 1);
-  }
+  if (bridge !== undefined) layBridge(floor, bridge, (LANE / 2) * lanes);
   const passages = Array.from({ length: lanes }, (_, i) => top + LANE * i + CABIN);
   const link = (x: number, wide: number) => floor.box(CORRIDOR, x, passages[0]!, wide, passages.at(-1)! + 2 - passages[0]!);
   let start = 0;
@@ -289,6 +405,18 @@ function layCrew(floor: Floor, bridge: Piece | undefined, rooms: readonly Piece[
   const lay = (piece: Piece, row: (typeof rows)[number]) => {
     const near = row.way < 0 ? row.y - 1 : row.y + 2;
     const inner = !outer.includes(row);
+    // A room with no shape of its own is as deep as the rest, with a corner let into the passage if it has that much over.
+    if (!tight && piece.fitted !== true && piece.mount !== true) {
+      const wide = Math.ceil(piece.cells / CABIN);
+      const over = wide * CABIN - piece.cells;
+      const corner = over > 0 ? alcove(over, CABIN - 2, Math.max(2, wide - 2)) : undefined;
+      if (over === 0 || corner !== undefined) {
+        if (corner !== undefined) floor.box(CORRIDOR, row.x, row.way < 0 ? near - corner[0] + 1 : near, corner[1], corner[0]);
+        floor.box(piece.owner, row.x, row.way < 0 ? near - CABIN + 1 : near, wide, CABIN);
+        row.x += wide;
+        return;
+      }
+    }
     // Between two passages a room goes right back to the one behind it, unless it is one of the library's.
     if (piece.shape === undefined || (inner && !piece.fitted && piece.shape[1] < CABIN && piece.cells >= CABIN * 4)) {
       const whole = Math.floor(piece.cells / CABIN);
@@ -305,7 +433,7 @@ function layCrew(floor: Floor, bridge: Piece | undefined, rooms: readonly Piece[
     }
     const [wide, deep] = piece.shape;
     // A shallow room stands against the hull with the passage widened to meet it, so the ship's side stays straight.
-    const back = tight && !inner ? 0 : CABIN - deep >= 2 ? CABIN - deep : 0;
+    const back = tight && !inner ? 0 : CABIN - deep;
     const box = (owner: Owner, from: number, high: number) => high > 0 && floor.box(owner, row.x, row.way < 0 ? near - from - high + 1 : near + from, wide, high);
     box(CORRIDOR, 0, back);
     box(piece.owner, back, deep);
@@ -321,7 +449,9 @@ function layCrew(floor: Floor, bridge: Piece | undefined, rooms: readonly Piece[
   }
   shaft();
   const end = Math.max(...rows.map((r) => r.x));
-  if (!tight) for (const r of rows) if (!outer.includes(r)) floor.box(CORRIDOR, r.x, r.way < 0 ? r.y - CABIN : r.y + 2, end - r.x, CABIN);
+  // The passage ends in a lobby where one side is a little shorter than the other.
+  if (!tight) for (const r of rows) if (!outer.includes(r) || (r.x < end && end - r.x <= 8)) floor.box(CORRIDOR, r.x, r.way < 0 ? r.y - CABIN : r.y + 2, end - r.x, CABIN);
+  if (!tight) for (const r of rows) if (end - r.x <= 8) r.x = end;
   for (const y of passages) floor.box(CORRIDOR, 0, y, Math.max(...rows.filter((r) => r.y === y).map((r) => r.x)), 2);
   return end;
 }
@@ -351,12 +481,212 @@ interface Load {
   readonly drive: Piece | undefined;
 }
 
+/** Rows deep and columns long for a room set beside the passage in a side `deep` rows deep: exact where it can be. */
+function setIn(cells: number, deep: number): readonly [number, number] {
+  let best: readonly [number, number] = [deep, Math.ceil(cells / deep)];
+  let off = Infinity;
+  for (let high = Math.min(4, deep); high <= deep; high++) {
+    // A strip of tank half a square wide outside it is no use to anyone.
+    if (high === deep - 1) continue;
+    const long = Math.ceil(cells / high);
+    const bad = Math.abs(Math.log(long / high / 1.1)) + (long * high === cells ? 0 : 1) + (long < 2 ? 2 : 0);
+    if (bad < off) [best, off] = [[high, long], bad];
+  }
+  return best;
+}
+
+/**
+ * The engines set into the tanks: beside the passage and against the stern,
+ * with the fuel round them out to the hull and ahead. What the two sides have
+ * over is a working space off the passage. Gives where it ends, or nothing if
+ * there are not the tanks for it.
+ */
+function layTanks(floor: Floor, fuel: Piece, engines: readonly Piece[], x: number, half: number): number | undefined {
+  const deep = half - 1;
+  const sides = sidesFor(engines).map((pieces) => pieces.map((p) => ({ piece: p, size: setIn(p.cells, deep) })));
+  const long = sides.map((side) => side.reduce((sum, e) => sum + e.size[1], 0));
+  const wanted = fuel.cells + cellsIn(engines);
+  const rows = ([-1, 1] as const).map((way) => floor.side(way));
+  let [area, end] = [0, x];
+  while (area < wanted || end - x < Math.max(...long)) {
+    area += rows.reduce((sum, side) => sum + floor.free(end, side(end)), 0);
+    end += 1;
+    if (end - x > 6000) return undefined;
+  }
+  let over = Math.floor(area - wanted + 1e-9);
+  // A column or two more, where what is over then makes a working space of a better shape.
+  const fair = (cells: number, columns: number) => {
+    const a = alcove(cells, deep - 2, columns);
+    return a !== undefined && Math.max(a[0] / a[1], a[1] / a[0]) <= 3;
+  };
+  for (let more = 0; more < 4; more++) {
+    const next = over + more * deep * 2;
+    if (next === 0 || (next < Math.max(deep * 2, wanted * 0.05) && fair(next, end + more - x - Math.min(...long) - 1))) {
+      over = next;
+      end += more;
+      break;
+    }
+  }
+  if (over > Math.max(deep * 2, wanted * 0.05) || Math.max(...long) > (end - x) * 0.85) return undefined;
+  // Engines only where the ship is its full breadth.
+  if (floor.edge(end - Math.max(...long)) < half) return undefined;
+  const room = long.map((l) => end - x - l);
+  if (over > 0) {
+    // The working space is ahead of the shorter engine.
+    const side = room[0]! >= room[1]! ? 0 : 1;
+    const space = alcove(over, deep - 2, room[side]! - 1) ?? undefined;
+    if (space === undefined) return undefined;
+    if (Math.max(space[0] / space[1], space[1] / space[0]) > 3) floor.flaw += 0.08;
+    const at = end - long[side]! - space[1];
+    if (floor.edge(at) < half) return undefined;
+    floor.box(CORRIDOR, at, side === 0 ? -1 - space[0] : 1, space[1], space[0]);
+  }
+  sides.forEach((side, i) => {
+    let at = end - long[i]!;
+    for (const { piece, size: [high, wide] } of side) {
+      let left = piece.cells;
+      // Whole columns against the stern, and what is over ahead of them by the passage.
+      for (let c = at + wide - 1; c >= at; c--) for (let k = 0; k < high && left > 0; k++, left--) floor.box(piece.owner, c, i === 0 ? -2 - k : 1 + k, 1, 1);
+      at += wide;
+    }
+  });
+  floor.box(CORRIDOR, x, -1, end - x, 2);
+  for (let c = x; c < end; c++) for (const side of rows) for (const y of side(c)) floor.box(fuel.owner, c, y, 1, 1);
+  return end;
+}
+
+interface Stern {
+  /** Half the beam at the engines. */
+  readonly half: number;
+  /** The row the passage between them is on. */
+  readonly mid: number;
+  readonly off: number;
+}
+
+/** How broad the ship is at the engines, and where the passage between them goes, so both sides end level. */
+function sternFor(engines: readonly Piece[], half: number, split: boolean): Stern | undefined {
+  const [port, star] = sidesFor(engines);
+  const all = cellsIn(engines);
+  let best: Stern | undefined;
+  const long = (pieces: readonly Piece[], deep: number) => pieces.reduce((sum, p) => sum + Math.ceil(p.cells / deep), 0);
+  const bad = (p: Piece, deep: number) => {
+    const columns = Math.ceil(p.cells / deep);
+    const over = columns * deep - p.cells;
+    return Math.abs(Math.log(p.cells / deep / deep)) + (over === 0 ? 0 : alcove(over, deep - 2, columns - 2) !== undefined ? 0.15 : 0.5);
+  };
+  for (let h = half; h >= Math.max(4, Math.round(half * 0.5)); h--) {
+    for (let mid = -h + 4; mid <= h - 4; mid++) {
+      // The lift stands just to port of the middle.
+      if (split && mid < 0 && mid > -4) continue;
+      const [a, b] = [h + mid - 1, h - mid - 1];
+      const gap = long(port, a) - long(star, b);
+      const off = [...port.map((p) => bad(p, a)), ...star.map((p) => bad(p, b))].reduce((m, v) => m + v, 0) / engines.length + (gap === 0 ? 0 : 0.1 + (Math.abs(gap) * (gap > 0 ? b : a)) / all) + (1 - h / half) * 0.9 + (h < half && h > half - 2 ? 0.15 : 0) + (Math.abs(mid) / h) * 0.3;
+      if (best === undefined || off < best.off) best = { half: h, mid, off };
+    }
+  }
+  return best;
+}
+
+/** The drive as two blocks of thrusters standing out from the stern, one each side. False if it makes no such pair. */
+function layPods(floor: Floor, drive: Piece, x: number, half: number, tanks: Owner | undefined): boolean {
+  const each = drive.cells / 2;
+  let best: { high: number; long: number; off: number } | undefined;
+  for (let high = 2; high <= half - 1; high++) {
+    const long = each / high;
+    if (!Number.isInteger(long) || long < 2) continue;
+    const off = Math.abs(Math.log(long / high / 0.8)) + (high % 2 === 0 ? 0 : 0.1);
+    if (best === undefined || off < best.off) best = { high, long, off };
+  }
+  if (best === undefined || best.off > 1.3) return false;
+  const { high, long } = best;
+  const wanted = Math.max(1, Math.min(half - high, Math.round((half + 1 - high) / 2)));
+  // Against the stern all along, and somewhere against a room there is a way through from, rather than all on a tank.
+  const fits = (y: number) => {
+    let ways = 0;
+    for (let j = y; j < y + high; j++) {
+      const ahead = floor.cells.get(Floor.at(x - 1, j));
+      if (ahead === undefined || floor.has(x, j)) return false;
+      if (ahead !== tanks) ways += 1;
+    }
+    return ways >= 2;
+  };
+  const near = Array.from({ length: half - high }, (_, i) => i + 1)
+    .sort((a, b) => Math.abs(a - wanted) - Math.abs(b - wanted))
+    .find((y) => fits(y) && fits(-y - high));
+  if (near === undefined) return false;
+  floor.box(drive.owner, x, near, long, high);
+  floor.box(drive.owner, x, -near - high, long, high);
+  return true;
+}
+
+/** The tanks as wings, swept back either side of the ship as far aft as `stern`. False if there is nowhere for them. */
+function layWings(floor: Floor, fuel: Piece, stern: number, half: number): boolean {
+  const each = fuel.cells / 2;
+  const [bow, body] = [[...floor.cells.keys()].reduce((least, k) => Math.min(least, Floor.of(k)[0]), Infinity), half];
+  const root = (x: number, way: SideOf): number => {
+    for (let row = body; row > 0; row--) {
+      const y = way < 0 ? -row : row - 1;
+      // Not on the bow, where the ship's side slants.
+      if (floor.has(x, y)) return floor.halves.has(Floor.at(x, y)) ? 0 : row;
+    }
+    return 0;
+  };
+  const roots = new Map<number, number>();
+  for (let x = bow; x < stern; x++) roots.set(x, Math.min(root(x, -1), root(x, 1)));
+  let best: { span: number; chord: number; slope: 1 | 0.5; over: number; off: number } | undefined;
+  for (const slope of [1, 0.5] as const) {
+    for (let span = 4; span <= half * 4; span++) {
+      const lead = span / slope;
+      let area = -(slope === 1 ? (span * span) / 2 : span * span);
+      for (let chord = 1; chord <= (stern - bow) * 0.85; chord++) {
+        const at = roots.get(stern - chord)!;
+        if (at === 0) break;
+        area += span + body - at;
+        if (chord < lead + 2) continue;
+        if (area < each) continue;
+        const over = Math.floor(area - each + 1e-9);
+        // About as far out as half the ship's length, all told.
+        const off = Math.abs(Math.log((span * 2 + body * 2) / (stern - bow) / 0.95)) + (over === 0 ? 0 : 0.1 + over / each) + Math.abs(Math.log(span / chord / 0.8)) * 0.3;
+        if (best === undefined || off < best.off) best = { span, chord, slope, over, off };
+        break;
+      }
+    }
+  }
+  if (best === undefined) return false;
+  const { span, chord, slope, over } = best;
+  if (over > span / 2) floor.flaw += 0.05;
+  const from = stern - chord;
+  for (const way of [-1, 1] as const) {
+    let left = over;
+    for (let x = stern - 1; x >= from; x--) {
+      const out = Math.min(span, Math.floor((x - from) * slope) + 1);
+      const slanted = (x - from) * slope < span;
+      for (let row = body + out - 1; row >= 0; row--) {
+        const y = way < 0 ? -1 - row : row;
+        if (floor.has(x, y)) break;
+        const edge = slanted && row === body + out - 1;
+        // What the wing has over comes off the back of its tip.
+        if (left > 0 && !edge) {
+          left -= 1;
+          continue;
+        }
+        if (edge) {
+          const second = slope === 0.5 && (x - from) % 2 === 1;
+          floor.halves.set(Floor.at(x, y), slope === 1 ? (way < 0 ? "se" : "ne") : way < 0 ? (second ? "seF" : "sef") : second ? "neF" : "nef");
+        }
+        floor.cells.set(Floor.at(x, y), fuel.owner);
+      }
+    }
+  }
+  return true;
+}
+
 /**
  * The big rooms, aft from `from`: bays either side of the passage, the hold
  * right across the ship, then the engines and the drive. `lift` is where a
  * lift should be, near enough, and `bows` where the crew's part ahead ends.
  */
-function layMain(floor: Floor, load: Load, from: number, half: number, lift: number | undefined, bows = from): void {
+function layMain(floor: Floor, load: Load, from: number, half: number, lift: number | undefined, tight: boolean, shape: LayoutShape): void {
   // Bays that would leave one side much longer than the other go right across instead, biggest first.
   let bays = [...load.bays];
   const open: Piece[] = [];
@@ -383,6 +713,10 @@ function layMain(floor: Floor, load: Load, from: number, half: number, lift: num
   }
   if (load.hold !== undefined && wide) open.push(load.hold);
 
+  const aft = [...small, ...load.engines];
+  const tanks = shape === "wings" ? undefined : load.fuel;
+  const plan = tanks === undefined && aft.length > 1 ? sternFor(aft, half, lift !== undefined && open.includes(load.hold!)) : undefined;
+  const across = floor.across();
   let x = from;
   /** A passage from side to side, for the airlocks, with the lift just off it. Gives where it is clear aft of `at`. */
   const cross = (at: number): number => {
@@ -394,7 +728,7 @@ function layMain(floor: Floor, load: Load, from: number, half: number, lift: num
   };
   /** Rooms either side of a passage on row `mid`; gives where the passage ends. */
   const flank = (sides: readonly [readonly Piece[], readonly Piece[]], mid = 0): number => {
-    const ends = sides.map((pieces, i) => pieces.reduce((at, p) => floor.run(p.owner, p.cells, at, floor.side(i === 0 ? -1 : 1, mid)), x));
+    const ends = sides.map((pieces, i) => pieces.reduce((at, p) => (tight ? floor.run(p.owner, p.cells, at, floor.side(i === 0 ? -1 : 1, mid)) : floor.square(p.owner, p.cells, at, floor.side(i === 0 ? -1 : 1, mid))), x));
     const end = Math.max(...ends);
     floor.box(CORRIDOR, x, mid - 1, end - x, 2);
     return Math.min(...ends);
@@ -405,70 +739,131 @@ function layMain(floor: Floor, load: Load, from: number, half: number, lift: num
     if (lift !== undefined && lift < x + long - 2) floor.putLift(Math.max(x + 2, Math.round(lift)));
     x = flank(sides);
   }
+  /** A hold in two, with the lift and a passage from side to side between them, and one aft through the second to the engines. */
+  const split = (piece: Piece, mid: number): number | undefined => {
+    let best: { clear: number; nook: number; long: number; over: number; off: number } | undefined;
+    let [area, clear] = [0, x];
+    const net = half * 2 - 2;
+    const reach = piece.cells / (half * 2);
+    while (area < piece.cells) {
+      const cap = floor.free(clear, across(clear));
+      area += cap;
+      clear += 1;
+      const whole = floor.free(clear, across(clear)) === half * 2 && floor.edge(clear) === half;
+      if (!whole || clear - x < 6) continue;
+      for (const nook of [2, 4, 6, 8]) {
+        const need = Math.ceil(piece.cells - area) + nook * 2;
+        const long = Math.ceil(need / net);
+        if (long < Math.max(6, nook + 2)) continue;
+        const over = long * net - need;
+        const off = (Math.abs(clear + 1 - lift!) / reach) * 2.5 + (over === 0 ? 0 : 0.5) + nook * 0.015;
+        if (best === undefined || off < best.off) best = { clear, nook, long, over, off };
+      }
+    }
+    if (best === undefined || best.off > 1.2) return undefined;
+    for (let i = x; i < best.clear; i++) for (const y of across(i)) floor.box(piece.owner, i, y, 1, 1);
+    floor.box(CORRIDOR, best.clear, -half, 2, half * 2);
+    floor.putLift(best.clear + 2);
+    floor.box(CORRIDOR, best.clear + 2, -3, best.nook, 2);
+    const end = best.clear + 2 + best.long;
+    floor.box(CORRIDOR, best.clear + 2, mid - 1, best.long, 2);
+    for (let i = best.clear + 2, left = best.long * net - best.over - best.nook * 2; i < end; i++) {
+      for (const y of across(i)) {
+        if (floor.has(i, y) || left <= 0) continue;
+        floor.box(piece.owner, i, y, 1, 1);
+        left -= 1;
+      }
+    }
+    return best.over === 0 ? end : end - 1;
+  };
+  /** A room right across the ship, with what is over let into it as a lobby where the passage meets it. */
+  const whole = (piece: Piece): number => {
+    let front = x;
+    while (floor.has(front, 0) && front - x < 6000) front += 1;
+    if (!tight && floor.cells.get(Floor.at(front - 1, 0)) === CORRIDOR && floor.cells.get(Floor.at(front - 1, -1)) === CORRIDOR) {
+      let [area, end] = [0, x];
+      while (area < piece.cells) area += floor.free(end, across(end++));
+      const over = Math.floor(area - piece.cells + 1e-9);
+      const lobby = over > 0 ? alcove(over, half * 2 - 8, end - front - 4, true) : undefined;
+      if (lobby !== undefined) {
+        const [p, q] = lobby;
+        const spots = Array.from({ length: q }, (_, i) => front + i).flatMap((i) => Array.from({ length: p }, (_, k) => [i, k - p / 2] as const));
+        if (spots.every(([i, y]) => !floor.has(i, y) && floor.weight(i, y) === 1)) for (const [i, y] of spots) floor.box(CORRIDOR, i, y, 1, 1);
+      }
+    }
+    return floor.run(piece.owner, piece.cells, x, across);
+  };
+  let joined = false;
   for (const piece of open) {
     const long = piece.cells / (half * 2);
     if (lift !== undefined && floor.lift === undefined && lift < x + long) {
       const before = Math.round(lift - x);
       if (piece === load.hold && before >= 6 && long - before >= 6) {
         // A long hold is two, with a passage and the lift between them.
-        const first = floor.run(piece.owner, before * half * 2, x, floor.across());
+        const end = split(piece, plan?.mid ?? 0);
+        if (end !== undefined) {
+          x = end;
+          joined = true;
+          continue;
+        }
+        const first = floor.run(piece.owner, before * half * 2, x, across);
         cross(first);
-        const laid = [...floor.cells.values()].reduce((sum, o) => sum + (o === piece.owner ? 1 : 0), 0);
-        x = floor.run(piece.owner, piece.cells - laid, x, floor.across());
+        let laid = 0;
+        for (const [key, owner] of floor.cells) if (owner === piece.owner) laid += floor.weight(...Floor.of(key));
+        x = floor.run(piece.owner, piece.cells - Math.floor(laid), x, across);
         continue;
       }
       // Ahead of the room or aft of it, whichever is nearer the middle.
       if (before < long / 2) cross(x);
     }
-    x = floor.run(piece.owner, piece.cells, x, floor.across());
+    x = whole(piece);
   }
 
   // Aft: the engines either side of a passage, and the drive across the stern.
-  const engines = [...small, ...load.engines];
   const needsLift = lift !== undefined && floor.lift === undefined;
   if (needsLift) cross(x);
-  if (load.fuel !== undefined) {
+  let stern = half;
+  const set = tanks === undefined ? undefined : layTanks(floor, tanks, aft, needsLift ? floor.lift! : x, half);
+  if (set !== undefined) x = set;
+  else if (tanks !== undefined) {
     // Tanks either side, longer on the side with the smaller engines, so both sides end level.
-    const [port, star] = sidesFor(engines);
-    const by = Math.max(-load.fuel.cells, Math.min(load.fuel.cells, cellsIn(star) - cellsIn(port)));
-    const first = Math.round((load.fuel.cells + by) / 2);
-    const tank = (cells: number): Piece[] => (cells > 0 ? [{ owner: load.fuel!.owner, cells }] : []);
-    x = flank([[...tank(first), ...port], [...tank(load.fuel.cells - first), ...star]]);
-  } else if (engines.length === 1 && load.drive !== undefined) {
-    const own = acrossMiddle(engines[0]!.cells, half, 1.6);
+    const [port, star] = sidesFor(aft);
+    const by = Math.max(-tanks.cells, Math.min(tanks.cells, cellsIn(star) - cellsIn(port)));
+    const first = Math.round((tanks.cells + by) / 2);
+    const tank = (cells: number): Piece[] => (cells > 0 ? [{ owner: tanks.owner, cells }] : []);
+    x = flank([[...tank(first), ...port], [...tank(tanks.cells - first), ...star]]);
+  } else if (aft.length === 1 && load.drive !== undefined) {
+    const own = acrossMiddle(aft[0]!.cells, half, 1.6);
     const ahead = floor.edge;
-    const at = x;
-    floor.edge = (i) => (i < at ? ahead(i) : Math.max(own, half - 0));
     if (open.length > 0 || needsLift) {
-      floor.edge = () => own;
-      x = floor.run(engines[0]!.owner, engines[0]!.cells, x, floor.across());
-    } else x = flank([engines, []]);
-  } else if (engines.length > 0) {
-    const [port, star] = sidesFor(engines);
-    const [a, b] = [cellsIn(port), cellsIn(star)];
-    let best = { half, mid: 0, off: Infinity };
-    const drive = load.drive?.cells ?? 0;
-    for (let h = half; h >= Math.max(4, Math.round(half * 0.5)); h--) {
-      for (let mid = -h + 4; mid <= h - 4; mid++) {
-        const [deepA, deepB] = [h + mid - 1, h - mid - 1];
-        const shape = (cells: number, deep: number) => Math.abs(Math.log(cells / deep / deep));
-        const gap = Math.abs(a / deepA - b / deepB);
-        const off = [...port.map((p) => shape(p.cells, deepA)), ...star.map((p) => shape(p.cells, deepB))].reduce((m, v) => m + v, 0) / engines.length + gap * 0.35 + (1 - h / half) * 0.9 + (Math.abs(mid) / h) * 0.3 + (drive > 0 && drive / (h * 2) < 2 ? 0.4 : 0);
-        if (off < best.off) best = { half: h, mid, off };
-      }
-    }
-    if (Number.isFinite(best.off)) {
-      const [ahead, at] = [floor.edge, x];
-      const clear = bows;
-      floor.edge = (i) => (i < clear && i >= at ? Math.min(ahead(i), best.half) : best.half);
+      floor.edge = (i) => Math.min(ahead(i), own);
+      x = floor.run(aft[0]!.owner, aft[0]!.cells, x, floor.across());
+      stern = own;
+    } else x = flank([aft, []]);
+  } else if (aft.length > 0) {
+    const [port, star] = sidesFor(aft);
+    if (plan !== undefined) {
+      const { half: beam, mid } = plan;
+      const ahead = floor.edge;
+      floor.edge = (i) => Math.min(ahead(i), beam);
       // The passage steps across to where the engines leave it.
-      if (best.mid !== 0) floor.box(CORRIDOR, x, Math.min(-1, best.mid - 1), 2, Math.abs(best.mid) + 2);
-      const end = x;
-      x = flank([port, star], best.mid);
-      if (Math.abs(a / (best.half + best.mid - 1) - b / (best.half - best.mid - 1)) < 1.5) x = Math.max(x, end);
+      if (mid !== 0 && !joined) floor.box(CORRIDOR, x, Math.min(-1, mid - 1), 2, Math.abs(mid) + 2);
+      const from = x;
+      const end = flank([port, star], mid);
+      let last = from;
+      for (const key of floor.cells.keys()) last = Math.max(last, Floor.of(key)[0] + 1);
+      if (!tight) {
+        // Working space astern of the shorter side.
+        for (const way of [-1, 1] as const) for (let i = end; i < last; i++) for (const y of floor.side(way, mid)(i)) floor.box(CORRIDOR, i, y, 1, 1);
+        x = last;
+      } else x = end;
+      stern = beam;
     } else x = flank([port, star]);
   }
+  floor.stern = x;
   if (load.drive !== undefined) {
+    if (layPods(floor, load.drive, x, stern, load.fuel?.owner)) return;
+    floor.flaw += 0.04;
     const edge = floor.edge(x);
     const own = Math.max(2, load.drive.cells / (edge * 2) >= 2 ? edge : acrossMiddle(load.drive.cells, edge, 3));
     if (own < edge) {
@@ -525,36 +920,34 @@ function loadsFor(parts: Parts, decks: number): Load[] {
   return loads;
 }
 
-/** How far out the main deck reaches at each x: the bow narrows, more on a hull meant for air. */
-function bowOf(half: number, from: number, start: number, streamlined: boolean): (x: number) => number {
-  const slope = streamlined ? 0.5 : 1;
-  return (x) => Math.max(2, Math.min(half, Math.floor(start + Math.max(0, x - from) * slope)));
-}
-
 interface Try {
   readonly floors: readonly Floor[];
   readonly off: number;
+  readonly again?: (wider: number, cut: number, tight?: boolean) => void;
 }
 
 /** The ship laid one way. */
-function lay(manifest: Manifest, parts: Parts, crewDecks: number, mainDecks: number, choice: Choice): Floor[] {
-  const { half, lanes } = choice;
-  const streamlined = manifest.configuration === "streamlined";
+function lay(parts: Parts, crewDecks: number, mainDecks: number, choice: Choice): Floor[] {
+  const { half, lanes, tight, shape } = choice;
+  const outline = OUTLINES[shape];
   const lifted = crewDecks + mainDecks > 1;
   if (crewDecks === 0) {
     // One deck: the crew's part ahead, then the big rooms.
     const floor = new Floor();
     let x = layCrew(floor, parts.bridge, parts.crew, parts.mounts, choice, false);
     const neck = (LANE / 2) * lanes;
-    if (lanes > 1) {
-      floor.box(CORRIDOR, x, -neck + CABIN, 2, neck * 2 - CABIN * 2);
+    // The passages come out in the hold if that is next, and otherwise in one across the ship.
+    if (lanes > 1 && (tight || parts.bays.length > 0 || parts.hold === undefined || parts.hold.cells < half * half * 2)) {
+      const reach = tight ? neck - CABIN : neck;
+      floor.box(CORRIDOR, x, -reach, 2, reach * 2);
       x += 2;
     }
-    floor.edge = bowOf(half, x, neck, streamlined);
+    floor.taper(half, x, neck, outline.slope);
     // The shorter side is made up by the first of the big rooms.
     let short = x;
     while (short > 0 && lanes === 1 && (!floor.has(short - 1, 1) || !floor.has(short - 1, -2))) short -= 1;
-    layMain(floor, parts, short, half, undefined, x);
+    layMain(floor, parts, short, half, undefined, tight, shape);
+    if (shape === "wings" && parts.fuel !== undefined && !layWings(floor, parts.fuel, floor.stern, half)) return [];
     return [floor];
   }
   const floors: Floor[] = [];
@@ -575,21 +968,59 @@ function lay(manifest: Manifest, parts: Parts, crewDecks: number, mainDecks: num
     layCrew(floor, deck === 0 ? parts.bridge : undefined, rooms, guns, choice, lifted);
     floors.push(floor);
   }
-  for (const load of loadsFor(parts, mainDecks)) {
+  const winged = shape === "wings" ? parts.fuel : undefined;
+  for (const [i, load] of loadsFor(winged === undefined ? parts : { ...parts, fuel: undefined }, mainDecks).entries()) {
     const floor = new Floor();
-    const start = Math.max(5, Math.round(half * (streamlined ? 0.4 : 0.6)));
-    floor.edge = bowOf(half, 0, start, streamlined);
+    // Cut back by whole squares at first, so that what is left over is too.
+    floor.taper(half, 0, half - Math.max(0, Math.floor(Math.min(half - 4, half * (1 - outline.bow)) / 2) * 2 + choice.cut), outline.slope);
     const cells = cellsIn([...load.bays, load.hold, load.fuel, ...load.engines, load.drive]);
-    if (cells > 0) layMain(floor, load, 0, half, cells / (half * 2) / 2);
+    if (cells > 0) layMain(floor, load, 0, half, cells / (half * 2) / 2, tight, shape);
+    // One pair of wings on the middle one of the main decks, or as many decks thick as it takes.
+    if (winged !== undefined) {
+      const body = cellsIn([...parts.bays, parts.hold, ...parts.engines, parts.drive]) / mainDecks;
+      const thick = Math.min(mainDecks, Math.ceil(winged.cells / body / 0.9));
+      const share = shares(winged.cells / 4, thick)[i - Math.floor((mainDecks - thick + 1) / 2)];
+      if (share !== undefined && !layWings(floor, { ...winged, cells: share * 4 }, floor.stern, half)) return [];
+    }
     floors.push(floor);
   }
   // The lifts are one shaft.
   return floors;
 }
 
+/**
+ * Makes every component come out at its size. The parts of a component along
+ * slanted walls are counted together, and can come to a cell or two over: those
+ * go to a passage beside it, or off its outside. False if one is short.
+ */
+function trued(floors: readonly Floor[], wants: ReadonlyMap<string, number>): boolean {
+  const laid = new Map<string, number>();
+  for (const floor of floors) for (const [key, owner] of floor.cells) if (owner !== CORRIDOR) laid.set(baseKey(owner), (laid.get(baseKey(owner)) ?? 0) + (floor.halves.size === 0 ? 1 : shareOf(floor.halves.get(key))));
+  for (const [name, cells] of wants) {
+    let over = Math.floor((laid.get(name) ?? 0) + 1e-6) - cells;
+    if (over < 0) return false;
+    for (const floor of over > 0 ? floors : []) {
+      for (const [key, owner] of floor.cells) {
+        if (over === 0) break;
+        if (owner === CORRIDOR || baseKey(owner) !== name || floor.halves.has(key)) continue;
+        const next = [key - 1, key + 1, key - 8192, key + 8192].map((k) => floor.cells.get(k));
+        // Out of a corner of it only, so that it stays in one piece.
+        if (next.filter((o) => o === owner).length !== 2 || (next[0] === owner) === (next[1] === owner)) continue;
+        if (next.includes(CORRIDOR)) floor.cells.set(key, CORRIDOR);
+        else if (next.includes(undefined)) floor.cells.delete(key);
+        else continue;
+        over -= 1;
+      }
+    }
+    if (over > 0) return false;
+  }
+  return true;
+}
+
 /** How far a layout is from a good one: long thin rooms, ragged ones, and a hull too long or too broad. */
-function faults(floors: readonly Floor[], most: number): number {
+function faults(floors: readonly Floor[], most: number, slender: number, tanks: Owner | undefined): number {
   let [bad, all] = [0, 0];
+  let [corners, rooms, sides, flaws] = [0, 0, 0, 0];
   let [low, high, side] = [Infinity, -Infinity, 0];
   let passage = 0;
   const reach: (readonly [number, number])[] = [];
@@ -605,6 +1036,16 @@ function faults(floors: readonly Floor[], most: number): number {
       if (along < fore) fore = along;
       if (along > aft) aft = along;
       if (Math.abs(y + 0.5) > side) side = Math.abs(y + 0.5);
+      const [n, s, w, e] = [floor.cells.get(key - 1), floor.cells.get(key + 1), floor.cells.get(key - 8192), floor.cells.get(key + 8192)];
+      if ((n !== owner || s !== owner || w !== owner || e !== owner) && !floor.halves.has(key)) {
+        // A corner of the room, in or out, at each corner of the cell, and a corner of the ship's side.
+        for (const a of [n, s]) {
+          for (const b of [w, e]) {
+            if (owner !== CORRIDOR && a !== owner && b !== owner) corners += 1;
+            if (a === undefined && b === undefined) sides += 1;
+          }
+        }
+      }
       if (owner === CORRIDOR) {
         passage += 1;
         continue;
@@ -620,17 +1061,22 @@ function faults(floors: readonly Floor[], most: number): number {
       }
     }
     reach.push([fore, aft]);
-    for (const [x0, x1, y0, y1, n] of boxes.values()) {
+    rooms += boxes.size;
+    flaws += floor.flaw;
+    for (const [owner, [x0, x1, y0, y1, n]] of boxes) {
+      // Tanks go round what is in them.
+      if (owner === tanks) continue;
       const [w, h] = [x1 - x0 + 1, y1 - y0 + 1];
       const thin = Math.max(0, Math.log(Math.max(w / h, h / w) / 2));
       bad += n * (thin + (1 - n / (w * h)));
     }
   }
-  const shape = Math.abs(Math.log((high - low + 1) / (side * 2 + 1) / SLENDER));
+  const shape = Math.abs(Math.log((high - low + 1) / (side * 2 + 1) / slender));
   // Crew's decks that stand out past the main deck, ahead or astern.
   const [fore, aft] = reach.at(-1)!;
   const over = reach.reduce((most, r) => Math.max(most, fore - r[0] + Math.max(0, r[1] - aft), r[1] - aft), 0) / (high - low + 1);
-  return bad / all + Math.max(0, over - 0.12) * 1.5 + shape * 0.5 + (passage / all) * 0.5 + (all / 4 > most ? 0.4 + ((all / 4 - most) / most) * 20 : 0);
+  // Four corners to a room, and every two more are a jog in a wall.
+  return bad / all + (Math.max(0, corners - rooms * 4) / Math.max(4, rooms)) * 0.12 + (Math.max(0, sides / floors.length - 6) / 60) * 0.5 + flaws + Math.max(0, over - 0.12) * 1.5 + shape * 0.5 + (passage / all) * 0.5 + (all / 4 > most ? 0.4 + ((all / 4 - most) / most) * 20 : 0);
 }
 
 /** Squares a ship's plan may have at most, with its fuel or without. FP 5.3. */
@@ -651,50 +1097,65 @@ export function suggestedDecks(manifest: Manifest): number {
 }
 
 /** A suggested plan for the manifest, keeping what the old plan remembered. */
-export function suggestLayout(manifest: Manifest, remembered: FloorPlan["remembered"] = {}, deckCount?: number, withFuel = false): FloorPlan {
-  const parts = partsOf(manifest, withFuel);
+export function suggestLayout(manifest: Manifest, remembered: FloorPlan["remembered"] = {}, deckCount?: number, withFuel = false, wantedShape?: LayoutShape): FloorPlan {
+  const shape = wantedShape ?? (manifest.configuration === "streamlined" ? "taper" : "box");
+  const { slender, lanes: mostLanes } = OUTLINES[shape];
+  // Wings are tanks, so a winged ship has its fuel drawn.
+  const parts = partsOf(manifest, withFuel || shape === "wings");
   const squares = squaresIn(parts);
   const wanted = Math.max(1, deckCount ?? suggestedDecks(manifest));
   const crewArea = cellsIn([parts.bridge, ...parts.crew, ...parts.mounts]) / 4;
-  const mainArea = squares - crewArea;
+  const wings = shape === "wings" ? (parts.fuel?.cells ?? 0) / 4 : 0;
+  const mainArea = squares - crewArea - wings;
   // No more decks than there is anything to put on.
   const used = Math.max(1, Math.min(wanted, Math.floor(squares / LEAST_DECK)));
-  const most = mostSquares(manifest, withFuel);
+  const most = mostSquares(manifest, parts.fuel !== undefined);
 
   let best: Try | undefined;
   const consider = (crewDecks: number, mainDecks: number, choice: Choice) => {
-    const floors = lay(manifest, parts, crewDecks, mainDecks, choice);
-    if (floors.some((f) => f.cells.size === 0)) return;
-    const off = faults(floors, most);
-    if (best === undefined || off < best.off) best = { floors, off };
+    const floors = lay(parts, crewDecks, mainDecks, choice);
+    if (floors.length === 0 || floors.some((f) => f.cells.size === 0)) return;
+    if (!trued(floors, wants)) return;
+    const off = faults(floors, most, wings > 0 ? 1.05 : slender, parts.fuel?.owner);
+    if (best === undefined || off < best.off) best = { floors, off, again: (wider, cut, tight = choice.tight) => consider(crewDecks, mainDecks, { ...choice, half: choice.half + wider, cut, tight }) };
   };
+  const wants = new Map<string, number>();
+  for (const p of [parts.bridge, ...parts.crew, ...parts.mounts, ...parts.bays, parts.hold, parts.fuel, ...parts.engines, parts.drive]) if (p !== undefined) wants.set(baseKey(p.owner), (wants.get(baseKey(p.owner)) ?? 0) + p.cells);
   const long = parts.crew.reduce((sum, p) => sum + widthOf(p), 0) / 2 + parts.mounts.length;
   const few = squares > 6000;
   if (used > 1) {
     for (let crewDecks = 1; crewDecks < used; crewDecks++) {
       const mainDecks = used - crewDecks;
-      const beam = Math.sqrt((mainArea / mainDecks) / SLENDER);
-      for (const lanes of [1, 2, 3, 4]) {
+      const beam = Math.sqrt((mainArea / mainDecks) / slender);
+      for (const lanes of [1, 2, 3, 4].slice(0, mostLanes)) {
         // Only where the crew's decks come out about as long as the main ones, or somewhat shorter.
-        const ratio = long / 2 / lanes / crewDecks / (beam * SLENDER);
+        const ratio = long / 2 / lanes / crewDecks / (beam * slender);
         if (few && (ratio > 1.4 || ratio < 0.3)) continue;
         if (lanes > 1 && ratio < 0.3) continue;
-        for (const by of few ? [1] : [0.8, 0.9, 1, 1.12, 1.25]) {
-          const half = Math.max(7, Math.round(beam * by));
-          for (const tight of few ? [false] : [false, true]) consider(crewDecks, mainDecks, { lanes, half, tight });
+        // Every breadth near the wanted one, since a square more or less is what makes the rooms come out exact.
+        const [least, broad] = few ? [Math.round(beam), Math.round(beam)] : [Math.floor(beam * 0.8), Math.ceil(beam * 1.25)];
+        for (let half = Math.max(7, least); half <= Math.max(7, broad); half++) {
+          for (const tight of few ? [false] : [false, true]) consider(crewDecks, mainDecks, { lanes, half, tight, shape, cut: 0 });
         }
       }
     }
   }
+  if (best === undefined && few && shape !== "box") return suggestLayout(manifest, remembered, deckCount, withFuel, "box");
   if (best === undefined) {
-    const beam = Math.sqrt(squares / SLENDER);
-    for (const lanes of used > 1 ? [1] : [1, 2, 3, 4]) {
-      for (const by of [0.6, 0.7, 0.8, 0.9, 1, 1.15, 1.3, 1.5]) {
-        for (const tight of [false, true]) consider(used > 1 ? 1 : 0, used > 1 ? used - 1 : 1, { lanes, half: Math.max((LANE / 2) * lanes, Math.round(beam * by)), tight });
+    const beam = Math.sqrt((squares - wings) / slender);
+    for (const lanes of used > 1 ? [1] : [1, 2, 3, 4].slice(0, mostLanes)) {
+      const least = (LANE / 2) * lanes;
+      for (let half = Math.max(least, Math.floor(beam * 0.6)); half <= Math.max(least, Math.ceil(beam * 1.5)); half++) {
+        for (const tight of [false, true]) consider(used > 1 ? 1 : 0, used > 1 ? used - 1 : 1, { lanes, half, tight, shape, cut: 0 });
       }
     }
   }
-  const { floors } = best ?? { floors: lay(manifest, parts, 0, 1, { lanes: 1, half: 7, tight: true }) };
+  // The bow cut back a little more or less, where that makes the rooms in it come out exact.
+  const again = (best as Try | undefined)?.again;
+  if (again !== undefined) for (const [wider, cut] of few ? ([[0, 2], [1, 0], [-1, 0], [1, 2]] as const) : ([-4, -3, -2, -1, 1, 2, 3, 4] as const).map((c) => [0, c] as const)) again(wider, cut);
+  if (few) again?.(0, 0, true);
+  if (best === undefined && shape !== "box") return suggestLayout(manifest, remembered, deckCount, withFuel, "box");
+  const { floors } = best ?? { floors: lay({ ...parts, fuel: withFuel ? parts.fuel : undefined }, 0, 1, { lanes: 1, half: 7, tight: true, shape: "box", cut: 0 }) };
 
   // Every deck's lift is over the next, and the whole ship starts from the page's top left corner.
   const offset = (f: Floor) => -(f.lift ?? 0);
@@ -716,7 +1177,7 @@ export function suggestLayout(manifest: Manifest, remembered: FloorPlan["remembe
     if (f !== undefined) {
       for (const [key, owner] of f.cells) {
         const [x, y] = Floor.of(key);
-        cells[cellKey((x + offset(f) - left) / 2, (y - top) / 2)] = owner;
+        cells[cellKey((x + offset(f) - left) / 2, (y - top) / 2, f.halves.get(key))] = owner;
       }
       if (f.lift !== undefined) fixtures.push({ kind: "lift", deck: i, x: -left / 2, y: (-3 - top) / 2, rotation: 0 });
     }

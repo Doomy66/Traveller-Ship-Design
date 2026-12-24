@@ -38,7 +38,11 @@
 .md-deck button { padding: 0 8px; font-size: 11px; align-self: center; }
 .md-side > button { width: 100%; margin-top: 6px; }
 .md-tabs { margin: 8px 0 0; }
-.md-row button.on { border-color: var(--accent); color: var(--accent); }
+.md-order { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
+.md-order[hidden] { display: none; }
+.md-order .md-row { margin: 0; }
+.md-order button { padding: 3px 10px; }
+.md-row button.on, .md-deck button.on { border-color: var(--accent); color: var(--accent); }
 .md-side select { width: 100%; min-width: 0; }
 .md-side [hidden] { display: none; }
 .md-colour { display: flex; align-items: center; gap: 5px; }

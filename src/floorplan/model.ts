@@ -279,11 +279,21 @@ export function renderModel(holder: HTMLElement, host: Pick<FloorPlanHost, "mani
   };
 
   const deckList = el("div", { className: "md-decks" });
-  const order = button("", "Which way up the decks go; saved with the ship", () => {
+  /** Which way up the decks go, saved with the ship. */
+  const putFirst = (at: "top" | "bottom") => {
     const { firstDeck, ...rest } = host.plan;
-    host.setPlan(firstDeck === "bottom" ? rest : { ...rest, firstDeck: "bottom" });
+    if ((firstDeck ?? "top") === at) return;
+    host.setPlan(at === "top" ? rest : { ...rest, firstDeck: at });
     view.refresh();
-  });
+  };
+  const orderName = el("span");
+  const atTop = button("Top", "The first deck is the top one, and the rest go under it", () => putFirst("top"));
+  const atBottom = button("Bottom", "The first deck is the lowest, and the rest go over it", () => putFirst("bottom"));
+  const order = el("div", { className: "md-order" }, orderName, el("div", { className: "md-row" }, atTop, atBottom));
+  const light = (made: HTMLButtonElement, on: boolean) => {
+    made.classList.toggle("on", on);
+    made.setAttribute("aria-pressed", String(on));
+  };
   const exportButton = button("Export GLB", "Save what is on show as a model for Blender and other 3D software, in metres", () => void exportModel());
 
   /** Change what the ship looks like from outside, which is saved with its plan. */
@@ -407,30 +417,40 @@ export function renderModel(holder: HTMLElement, host: Pick<FloorPlanHost, "mani
 
   function drawDeckList(): void {
     const decks = host.plan.decks.map((d, at) => ({ name: d.name, at })).sort((a, b) => levelOf(host.plan, b.at) - levelOf(host.plan, a.at));
+    const alone = (at: number) => decks.length > 1 && decks.every((d) => hidden.has(d.at) === (d.at !== at));
+    const onlys = new Map<number, HTMLButtonElement>();
+    const lightOnlys = () => onlys.forEach((made, at) => light(made, alone(at)));
     deckList.replaceChildren(
-      ...decks.map(({ name, at }) =>
-        el(
+      ...decks.map(({ name, at }) => {
+        const only = button("Only", `Show ${name} on its own, or every deck again`, () => {
+          const was = alone(at);
+          hidden.clear();
+          if (!was) for (const d of decks) if (d.at !== at) hidden.add(d.at);
+          drawDeckList();
+          arrange();
+          draw();
+        });
+        only.hidden = decks.length < 2;
+        onlys.set(at, only);
+        return el(
           "div",
           { className: "md-deck" },
           tick(name, !hidden.has(at), (on) => {
             if (on) hidden.delete(at);
             else hidden.add(at);
+            lightOnlys();
             arrange();
             draw();
           }),
-          button("Only", `Show ${name} on its own, or every deck again`, () => {
-            const alone = decks.every((d) => hidden.has(d.at) === (d.at !== at));
-            hidden.clear();
-            if (!alone) for (const d of decks) if (d.at !== at) hidden.add(d.at);
-            drawDeckList();
-            arrange();
-            draw();
-          }),
-        ),
-      ),
+          only,
+        );
+      }),
     );
+    lightOnlys();
     order.hidden = decks.length < 2;
-    order.textContent = `${host.plan.decks[0]?.name ?? "Deck 1"} is at the ${host.plan.firstDeck === "bottom" ? "bottom" : "top"}`;
+    orderName.textContent = `${host.plan.decks[0]?.name ?? "Deck 1"} is at the`;
+    light(atTop, host.plan.firstDeck !== "bottom");
+    light(atBottom, host.plan.firstDeck === "bottom");
   }
 
   // ------------------------------------------------------------ building it

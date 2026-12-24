@@ -3,10 +3,11 @@
 The version in [package.json](package.json) is the one number that reaches a
 user. Dates are the day the release was tagged.
 
-## Unreleased
+## 2.7.1 — 2026-12-24
 
 - **Box, Brush and Slant stand side by side on the Floor plan screen**, with the one in use lit, instead of one button that changed its name.
 - **The ship's name is in the bar at the top**, on every screen, with whether she has changes not saved.
+- **In 3D, Only lights up while a deck is shown on its own**, and which end of the ship the first deck is at is a choice of Top or Bottom.
 
 ## 2.7.0 — 2026-12-24
 

@@ -3,6 +3,15 @@
 The version in [package.json](package.json) is the one number that reaches a
 user. Dates are the day the release was tagged.
 
+## 2.10.0 — 2026-12-24
+
+Suggest a layout, in the Deck menu on the Floor plan screen, draws much better ships.
+
+- **Choose a shape**: box, tapered bow, wedge, winged or tube, or leave it to suit the ship's hull. A winged ship carries its fuel in the wings, and they are wings in 3D as well.
+- **Slanted bows and straighter walls.** Rooms are squared off instead of stepped, the engines stand inside the fuel tanks, and the thrusters are two blocks at the stern where the drive's size allows.
+- **Doors and fittings, if you want them.** Tick the box for doors, cargo doors, airlocks, machinery, cabins and furniture. It is off to begin with.
+- **Fuel tanks are now drawn unless you untick them.**
+
 ## 2.9.0 — 2026-12-24
 
 - **Suggest a layout lays out a whole ship.** The bridge goes across the bow, small rooms either side of the passages, turrets in pairs against the hull, the hold right across the ship, and the engines and manoeuvre drive at the stern. Crew decks go above the main deck, with the lift amidships. It is in the Deck menu on the Floor plan screen.

@@ -6,6 +6,7 @@ user. Dates are the day the release was tagged.
 ## Unreleased
 
 - **Box, Brush and Slant stand side by side on the Floor plan screen**, with the one in use lit, instead of one button that changed its name.
+- **The ship's name is in the bar at the top**, on every screen, with whether she has changes not saved.
 
 ## 2.7.0 — 2026-12-24
 

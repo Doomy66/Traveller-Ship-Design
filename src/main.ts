@@ -240,7 +240,11 @@ function apply(patch: Partial<Design>): void {
 
 function showState(): void {
   find("#fold").textContent = anyOpen(find("#form")) ? "Collapse all" : "Expand all";
-  find("#where").textContent = handle === undefined ? (dirty ? "Unsaved" : "") : handle.name;
+  find("#ship-name").textContent = design.name;
+  find("#ship-name").title = design.name;
+  // The file only where it is called something other than the ship, which is named beside it.
+  const file = handle === undefined || handle.name === fileNameFor(design) ? "" : handle.name;
+  find("#where").textContent = [file, dirty ? "Unsaved" : ""].filter((part) => part !== "").join(" · ");
   // An edit during the three seconds takes the confirmation down with it: it
   // would otherwise be saying "Saved" over a design that no longer is.
   const saved = dirty === false && Date.now() < savedUntil;

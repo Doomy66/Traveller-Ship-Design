@@ -178,6 +178,7 @@ body.at-landing .landing {
 
 .bar h1 { margin: 0; }
 .bar-sub { color: var(--muted); }
+.ship-name { max-width: 32ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-size: 16px; font-weight: 600; }
 .where { color: var(--accent); font-variant-numeric: tabular-nums; }
 
 /* Said for three seconds after a save and empty the rest of the time, so it
@@ -449,6 +450,7 @@ ul.problems .note .tag { background: var(--note); color: #14161a; }
 /* --------------------------------------------- a narrow window, and printing */
 
 @media (max-width: 1180px) {
+  .bar-sub { display: none; }
   .step-body { grid-template-columns: repeat(2, max-content max-content) minmax(0, 1fr); }
 }
 @media (max-width: 860px) {

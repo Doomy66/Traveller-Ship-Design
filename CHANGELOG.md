@@ -3,6 +3,10 @@
 The version in [package.json](package.json) is the one number that reaches a
 user. Dates are the day the release was tagged.
 
+## Unreleased
+
+- **Box, Brush and Slant stand side by side on the Floor plan screen**, with the one in use lit, instead of one button that changed its name.
+
 ## 2.7.0 — 2026-12-24
 
 Slanted walls and rooms on the Floor plan screen, at 45 degrees and at two to one.

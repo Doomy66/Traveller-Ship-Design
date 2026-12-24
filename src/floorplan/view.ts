@@ -201,7 +201,7 @@ const EDGE_NAMES: Readonly<Record<EdgeKind, string>> = { door: "Door", iris: "Ir
 
 /** The keys, as the help lists them. FP 10.6.1. */
 const KEYS: readonly (readonly [string, readonly (readonly [string, string])[]])[] = [
-  ["Tools", [["V", "Select and move"], ["B", "Paint the last room again"], ["C", "Corridor"], ["E", "Erase"], ["K", "Cut on a slant: a room's corner, or a whole side of the ship"], ["D  I", "Door, iris valve"], ["O  W", "Opening, wall"], ["L  H  S", "Lift, hatch, stairs"], ["X", "Boxes or a brush; Shift for the other"], ["N", "Draw on the slant"], ["M", "Mirror: both sides at once"], ["Alt + click", "Paint with what is under the pointer"]]],
+  ["Tools", [["V", "Select and move"], ["B", "Paint the last room again"], ["C", "Corridor"], ["E", "Erase"], ["K", "Cut on a slant: a room's corner, or a whole side of the ship"], ["D  I", "Door, iris valve"], ["O  W", "Opening, wall"], ["L  H  S", "Lift, hatch, stairs"], ["X", "Box, or Brush if it is Box already; Shift for the other"], ["N", "Draw on the slant"], ["M", "Mirror: both sides at once"], ["Alt + click", "Paint with what is under the pointer"]]],
   ["What is selected", [["Drag, arrows", "Move it by half squares; Shift + arrow for a whole one"], ["R  F", "Turn, flip"], ["Ctrl + D", "Another beside it"], ["Ctrl + C  X  V", "Copy, cut, paste: in the same place on another deck, or the nearest space"], ["Delete", "Take it away"], ["Page Up  Down", "Send it a deck up or down"], ["Shift + drag", "Everything in a box"], ["Ctrl + click", "Add one, or leave it out"], ["Ctrl + A", "Everything on the deck"], ["Right-click", "Put the tool down and select what is there"], ["Esc", "Let go"]]],
   ["Looking", [["Wheel", "Zoom"], ["Right-drag, Space + drag", "Move the view"], ["0", "Fit the ship in"], ["[  ]", "The deck above, the deck below"], ["Ctrl + Z  Y", "Undo, redo"]]],
 ];
@@ -512,8 +512,11 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
         access("stairs", "Stairs", "S", "Stairs join decks where they line up", "stairs"),
       ),
       set(
-        item(shape === "brush" ? "brush" : "box", shape === "brush" ? "Brush" : "Boxes", "X", shape !== "brush" ? "A drag paints a rectangle; Shift for a brush. Click to paint with a brush." : "A drag paints wherever it goes; Shift for a rectangle. Click to paint in boxes.", false, swapShape),
-        item("slant", "Slant", "N", "Draw rooms and corridors on a slant: drag along the slope for a corridor, corner to corner for a room", shape === "slant", swapSlant),
+        item("box", "Box", "X", "Room, Corridor and Erase work in boxes: a drag goes corner to corner. Shift for a brush.", shape === "box", () => setShape("box")),
+        item("brush", "Brush", "X", "Room, Corridor and Erase work wherever a drag goes. Shift for a box.", shape === "brush", () => setShape("brush")),
+        item("slant", "Slant", "N", "Room and Corridor draw on a slant, and Erase clears on one: drag along the slope for a corridor, corner to corner for a room. Shift for a box.", shape === "slant", () => setShape("slant")),
+      ),
+      set(
         item("mirror", "Mirror", "M", "Paint both sides of the ship at once, doors and pieces too", mirror !== undefined, toggleMirror),
       ),
       set(
@@ -539,15 +542,9 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
     if (next !== undefined) brushFor(next);
   }
 
-  function swapShape(): void {
-    shape = shape === "box" ? "brush" : "box";
-    drawTools();
-    drawInspector();
-    drawStatus();
-  }
-
-  function swapSlant(): void {
-    shape = shape === "slant" ? "box" : "slant";
+  /** How a drag paints. One of the three is always in hand, and shows which. */
+  function setShape(to: typeof shape): void {
+    shape = to;
     drawTools();
     drawInspector();
     drawStatus();
@@ -1589,7 +1586,6 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
       parts.push(
         el("strong", {}, ["Slope"]),
         ...TILTS.map((t) => button(names[t], () => { tilt = t; drawInspector(); }, { class: `fp-small${t === tilt ? " on" : ""}`, "aria-pressed": String(t === tilt), title: "The slope a drag draws at, and the one square to it" })),
-        act("Level", swapSlant, "Back to level boxes (N)"),
       );
     } else if (tool.kind === "cut") {
       const to = el("select", { "aria-label": "Who has the piece cut off", title: "What becomes of the piece cut off" });
@@ -2634,8 +2630,8 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
           h: () => selectTool({ kind: "access", access: "hatch", symbol: "sheet-hatch-updown" }),
           s: () => selectTool({ kind: "access", access: "stairs" }),
           k: () => selectTool({ kind: "cut" }),
-          x: swapShape,
-          n: swapSlant,
+          x: () => setShape(shape === "box" ? "brush" : "box"),
+          n: () => setShape("slant"),
           m: toggleMirror,
           "0": fit,
           "[": () => showDeck(deck - 1),

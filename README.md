@@ -6,8 +6,8 @@ cost and power draw, then hull points, crew, fuel, cargo, purchase price and
 monthly maintenance.
 
 **[Use it here.](https://doomy66.github.io/Traveller-Ship-Design/)** It runs in
-the browser, keeps nothing and sends nothing anywhere; your ships are files on
-your own machine.
+the browser and sends nothing anywhere. Your ships are files on your own
+machine, and the browser keeps the one in hand until you save it.
 
 The book's own ships are the proof. Four of them come out to the ton and the
 credit, from the 100-ton Scout/Courier to the 1,000-ton Chrysanthemum

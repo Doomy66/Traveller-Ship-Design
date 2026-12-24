@@ -37,6 +37,19 @@ function keepCursor(form: Element): () => void {
 }
 
 /**
+ * Draws a part of the page afresh with the page staying where it is. On a phone
+ * the page itself scrolls, and while a part is empty the page is short, so the
+ * browser would go up to the top of what is left.
+ */
+export function inPlace(part: HTMLElement, draw: () => void): void {
+  const { scrollX, scrollY } = window;
+  part.style.minHeight = `${part.offsetHeight}px`;
+  draw();
+  part.style.minHeight = "";
+  if (window.scrollY !== scrollY) window.scrollTo(scrollX, scrollY);
+}
+
+/**
  * Wraps the drawing of the form. The function returned draws it, now or as
  * soon as the press under way is over.
  */

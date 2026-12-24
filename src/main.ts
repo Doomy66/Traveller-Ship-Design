@@ -1,8 +1,8 @@
 /**
  * The application: one design, a form that edits it, a sheet that reads it.
  *
- * There is no state beyond the design itself and the file handle it was last
- * written to. Everything on screen is `sheet(design)` drawn out, so nothing can
+ * There is no state beyond the design itself, the file handle it was last
+ * written to, and a copy the browser keeps in case the page is lost. Everything on screen is `sheet(design)` drawn out, so nothing can
  * drift from what the rules say.
  */
 
@@ -17,7 +17,8 @@ import { canRewrite, fileNameFor, open as openDesign, save, type FileHandle } fr
 import { find } from "./ui/dom";
 import { anyOpen, renderForm, setAllOpen } from "./ui/form";
 import type { FormHost } from "./ui/form";
-import { redrawer } from "./ui/redraw";
+import { drafts, storeOf } from "./io/draft";
+import { inPlace, redrawer } from "./ui/redraw";
 import { renderSheet } from "./ui/sheetview";
 import type { Manifest } from "./floorplan/manifest";
 import { manifest as manifestOf } from "./floorplan/manifest";
@@ -77,6 +78,21 @@ let dirty = false;
 let started = false;
 /** Which screen is up under the bar. */
 let screen: "design" | "plan" | "model" = "design";
+/** The ship kept by the browser against the page being lost. ShipSpec 8.8. */
+const draft = drafts(storeOf("sessionStorage"), storeOf("localStorage"));
+let keepTimer: number | undefined;
+
+function keepDraft(): void {
+  clearTimeout(keepTimer);
+  keepTimer = undefined;
+  if (started) draft.keep({ design, dirty, screen: document.body.classList.contains("at-landing") ? "landing" : screen });
+}
+
+/** Keep it shortly, so a run of changes is written once. */
+function keepSoon(): void {
+  keepTimer ??= setTimeout(keepDraft, 300) as unknown as number;
+}
+
 let planView: FloorPlanView | undefined;
 let modelView: ModelView | undefined;
 
@@ -140,10 +156,12 @@ const host: FormHost = {
  * left, so the state is marked and nothing is thrown away.
  */
 function drawSheet(): void {
-  renderSheet(find("#sheet"), sheet(design), (notes) => {
-    apply({ notes });
-    showState();
-  });
+  inPlace(find("#sheet"), () =>
+    renderSheet(find("#sheet"), sheet(design), (notes) => {
+      apply({ notes });
+      showState();
+    }),
+  );
 }
 
 // ------------------------------------------------------------ the floor plan
@@ -242,6 +260,7 @@ function apply(patch: Partial<Design>): void {
 }
 
 function showState(): void {
+  keepSoon();
   find("#fold").textContent = anyOpen(find("#form")) ? "Collapse all" : "Expand all";
   find("#ship-name").textContent = design.name;
   find("#ship-name").title = design.name;
@@ -268,7 +287,7 @@ function showState(): void {
 function drawForm(): void {
   const panel = find(".panel-form");
   const scroll = panel.scrollTop;
-  renderForm(find("#form"), host);
+  inPlace(find("#form"), () => renderForm(find("#form"), host));
   panel.scrollTop = scroll;
 }
 
@@ -293,6 +312,7 @@ function load(next: Design, from?: FileHandle): void {
   if (document.body.classList.contains("at-landing")) showScreen("design");
   showEditor();
   render();
+  window.scrollTo(0, 0);
   if (screen === "plan") {
     showScreen("plan");
   } else if (screen === "model") {
@@ -303,7 +323,8 @@ function load(next: Design, from?: FileHandle): void {
 
 /**
  * The way in, over the editor. Going back to it keeps the design open, so
- * Carry on returns to it with nothing lost; the page keeps nothing once closed.
+ * Carry on returns to it with nothing lost. A ship left unsaved is there for a
+ * new tab too.
  */
 function showLanding(): void {
   document.body.classList.add("at-landing");
@@ -315,6 +336,7 @@ function showLanding(): void {
   }
   find<HTMLAnchorElement>("#landing-suggest").href = suggestionLink(started ? { ship: design.name } : {});
   document.title = "Traveller Ship Designer";
+  keepSoon();
 }
 
 function showEditor(): void {
@@ -462,6 +484,12 @@ function wire(): void {
   find<HTMLAnchorElement>("#landing-notes").href = RELEASE_NOTES;
   find<HTMLAnchorElement>("#landing-help").href = HELP;
 
+  // A phone gives no other warning before it drops a page.
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") keepDraft();
+  });
+  window.addEventListener("pagehide", keepDraft);
+
   window.addEventListener("beforeunload", (event) => {
     if (!dirty) return;
     event.preventDefault();
@@ -469,6 +497,24 @@ function wire(): void {
 
 }
 
+/** Take up what was kept: this tab as it was, or the landing with the ship to carry on with. */
+function begin(): void {
+  const back = draft.back();
+  if (back !== undefined) {
+    design = back.draft.design;
+    dirty = back.draft.dirty;
+    started = true;
+  }
+  render();
+  const at = back?.sameTab === true ? back.draft.screen : "landing";
+  if (at !== "design" && at !== "plan" && at !== "model") {
+    showLanding();
+    return;
+  }
+  showEditor();
+  showState();
+  if (at !== "design") showScreen(at);
+}
+
 wire();
-render();
-showLanding();
+begin();

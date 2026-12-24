@@ -133,6 +133,8 @@ body.at-landing .landing {
 .level-act button { min-width: 74px; min-height: 30px; border-radius: 3px; padding: 5px 10px; background: #262b33; }
 .level-act button.primary { background: #3a3015; color: #f4dfa6; border-color: var(--accent); padding: 5px 12px; }
 .level-act button:disabled { opacity: 0.45; cursor: default; border-color: var(--line); }
+/* With a ship in hand, going back to it comes first. */
+.level:has(#landing-resume:enabled) { order: -1; }
 .landing-foot { margin-top: 22px; display: flex; flex-direction: column; align-items: center; gap: 10px; color: var(--muted); text-align: center; }
 .landing-foot div { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 18px; }
 .landing-foot p { margin: 4px 0 0; max-width: 64ch; font-size: 12px; line-height: 1.55; color: var(--faint); }

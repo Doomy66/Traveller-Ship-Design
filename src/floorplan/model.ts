@@ -701,19 +701,31 @@ export function renderModel(holder: HTMLElement, host: Pick<FloorPlanHost, "mani
   }
   controls.addEventListener("change", draw);
 
-  new ResizeObserver(() => {
+  /** The width the picture was last made for. */
+  let wide = 0;
+  /** Make the picture the size of its place, and the camera the shape of it. False where it has none yet. */
+  function measure(): boolean {
     const { clientWidth: w, clientHeight: h } = canvas;
-    if (w === 0 || h === 0) return;
+    if (w === 0 || h === 0) return false;
     renderer.setSize(w, h);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
+    wide = w;
+    return true;
+  }
+
+  new ResizeObserver(() => {
+    const was = wide;
+    if (!measure()) return;
+    // A phone turned on its side is a new window, and the ship is put back in it.
+    if (was > 0 && Math.max(was / wide, wide / was) > 1.4) wantFit = true;
     if (wantFit && (exterior ? outside : model) !== undefined) fitNow();
     draw();
   }).observe(canvas);
 
   function fitNow(): void {
     // Wait for a size to fit it to.
-    if (canvas.clientWidth === 0) return;
+    if (!measure()) return;
     wantFit = false;
     look(exterior ? [0.95, 0.5, 1] : [-0.45, 0.8, -1]);
   }

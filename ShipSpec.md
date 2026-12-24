@@ -523,6 +523,8 @@ Rounding up gives the Corvette three where the book gives two. Rounding down giv
 
 8.7 A design's floor plan (3.5) goes out and comes back with it untouched. Loading does not check it; the floor plan does that for itself when it is opened.
 
+8.8 **The ship in hand is kept by the browser**, on the machine and nowhere else, because a phone drops a page it has not shown for a while. The same tab, loaded again, comes back to the ship as it was, on the screen it was on. A ship with changes not saved is also there for a new tab, under Carry on, until it is saved or given up for another; of two such ships in two tabs, the one changed last is offered. The file it came from is not remembered, so the next Save asks for one. A browser that keeps nothing loses only this.
+
 ## 9. Open questions
 
 9.1 Additional hull types (double hull, hamster cage, breakaway) need per-section designs or spun-fraction inputs. Deferred until a standard ship needs one.
@@ -541,7 +543,7 @@ Rounding up gives the Corvette three where the book gives two. Rounding down giv
 
 ## 10. The interface
 
-10.1 The design is edited on the left and the sheet is drawn on the right, and the sheet is redrawn on every change. There is no state beyond the design itself and the file it was last written to.
+10.1 The design is edited on the left and the sheet is drawn on the right, and the sheet is redrawn on every change. There is no state beyond the design itself, the file it was last written to, and the copy kept against losing the page (8.8).
 
 10.2 The editing sections follow the checklist on page 10 in the order the book gives it, so a designer working from the book and a designer working from this screen are doing the same thing in the same order.
 
@@ -557,7 +559,7 @@ Rounding up gives the Corvette three where the book gives two. Rounding down giv
 
 10.6.1 Because the form outlives most changes, no handler may close over the design it was drawn from. One that did would write back a snapshot taken before the last few edits and silently undo them. Every handler reads the live design at the moment it fires.
 
-10.6.2 A number is taken as its box is left, which is when something else is pressed. A redraw of the form then waits until that press, or Tab, is over, so the press is not lost with the control it was on, and the cursor goes back to the same control in the new form.
+10.6.2 A number is taken as its box is left, which is when something else is pressed. A redraw of the form then waits until that press, or Tab, is over, so the press is not lost with the control it was on, and the cursor goes back to the same control in the new form. The page stays where it was scrolled to.
 
 10.6.3 **On a phone**, or a tablet, the form is the width of the screen with the sheet under it, and the page scrolls as one. Controls are of a size for a finger.
 

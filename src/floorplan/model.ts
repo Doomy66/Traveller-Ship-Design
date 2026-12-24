@@ -42,8 +42,8 @@ import { bounds, regions } from "./geometry";
 import type { Outside } from "./exterior";
 import { buildExterior, paintFor } from "./exterior";
 import { styleFor } from "./hull";
-import type { Exterior, FloorPlan, HullStyle } from "./plan";
-import { CELL, cellKey, cellOf, CORRIDOR, HULL_STYLES, LONGEST_NOSE, STEEPEST_WING, withoutPieces } from "./plan";
+import type { Cell, Exterior, FloorPlan, HullStyle } from "./plan";
+import { CELL, cornersOf, CORRIDOR, edgeEnds, HULL_STYLES, isSlanted, keyOf, LONGEST_NOSE, pieceAt, squaresIn, STEEPEST_WING, withoutPieces } from "./plan";
 import type { Palette } from "./render";
 import { looksFor, PAPER } from "./render";
 import { deckCells, heading, levelOf, mounts, rectangles, shafts, wallRuns } from "./solid";
@@ -107,6 +107,39 @@ class Boxes {
     face([-1, 0, 0], [x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]);
   }
 
+  /** An upright block on any flat shape whose corners go clockwise on the plan. */
+  prism(corners: readonly (readonly [number, number])[], y0: number, y1: number): void {
+    const cap = (y: number, up: 1 | -1, round: typeof corners) => {
+      const at = this.position.length / 3;
+      for (const [x, z] of round) {
+        this.position.push(x, y, z);
+        this.normal.push(0, up, 0);
+      }
+      for (let i = 1; i + 1 < round.length; i++) this.index.push(at, at + i, at + i + 1);
+    };
+    cap(y1, 1, [...corners].reverse());
+    cap(y0, -1, corners);
+    corners.forEach(([ax, az], i) => {
+      const [bx, bz] = corners[(i + 1) % corners.length]!;
+      const long = Math.hypot(bx - ax, bz - az);
+      const at = this.position.length / 3;
+      this.position.push(ax, y0, az, ax, y1, az, bx, y1, bz, bx, y0, bz);
+      for (let k = 0; k < 4; k++) this.normal.push((bz - az) / long, 0, (ax - bx) / long);
+      this.index.push(at, at + 1, at + 2, at, at + 2, at + 3);
+    });
+  }
+
+  /** A block along a line from one point to another, so thick each side of it and running on past both ends. */
+  along([ax, az]: readonly [number, number], [bx, bz]: readonly [number, number], half: number, past: number, y0: number, y1: number): void {
+    const long = Math.hypot(bx - ax, bz - az);
+    const [ux, uz] = [(bx - ax) / long, (bz - az) / long];
+    const corner = (end: 0 | 1, side: number): [number, number] => {
+      const on = end === 0 ? -past : long + past;
+      return [ax + ux * on - uz * half * side, az + uz * on + ux * half * side];
+    };
+    this.prism([corner(0, -1), corner(1, -1), corner(1, 1), corner(0, 1)], y0, y1);
+  }
+
   geometry(): BufferGeometry {
     const g = new BufferGeometry();
     g.setAttribute("position", new BufferAttribute(new Float32Array(this.position), 3));
@@ -117,25 +150,29 @@ class Boxes {
 }
 
 /** Flat ground over some cells, with the deck's drawing stretched over the deck's bounds. */
-function flat(cells: readonly (readonly [number, number])[], over: { x: number; y: number; w: number; h: number }): BufferGeometry {
+function flat(cells: readonly Cell[], over: { x: number; y: number; w: number; h: number }): BufferGeometry {
   const position: number[] = [];
   const normal: number[] = [];
   const uv: number[] = [];
   const index: number[] = [];
-  for (const r of rectangles(cells)) {
+  const lay = (corners: readonly (readonly [number, number])[]) => {
     const at = position.length / 3;
-    for (const [x, y] of [
-      [r.x, r.y + r.h],
-      [r.x + r.w, r.y + r.h],
-      [r.x + r.w, r.y],
-      [r.x, r.y],
-    ] as const) {
+    for (const [x, y] of corners) {
       position.push(x, 0, y);
       normal.push(0, 1, 0);
       uv.push((x - over.x) / over.w, 1 - (y - over.y) / over.h);
     }
-    index.push(at, at + 1, at + 2, at, at + 2, at + 3);
+    for (let i = 1; i + 1 < corners.length; i++) index.push(at, at + i, at + i + 1);
+  };
+  for (const r of rectangles(cells)) {
+    lay([
+      [r.x, r.y + r.h],
+      [r.x + r.w, r.y + r.h],
+      [r.x + r.w, r.y],
+      [r.x, r.y],
+    ]);
   }
+  for (const cell of cells) if (cell[2] !== undefined) lay(cornersOf([cell[0], cell[1], cell[2]]).reverse());
   const g = new BufferGeometry();
   g.setAttribute("position", new BufferAttribute(new Float32Array(position), 3));
   g.setAttribute("normal", new BufferAttribute(new Float32Array(normal), 3));
@@ -431,6 +468,7 @@ export function renderModel(holder: HTMLElement, host: Pick<FloorPlanHost, "mani
 
       const slab = new Boxes();
       for (const r of rectangles(cells)) slab.add(r.x, -SLAB, r.y, r.x + r.w, -0.004, r.y + r.h);
+      for (const cell of cells) if (cell[2] !== undefined) slab.prism(cornersOf([cell[0], cell[1], cell[2]]), -SLAB, -0.004);
       const under = new Mesh(slab.geometry(), hull);
       under.name = "Deck plate";
       under.castShadow = true;
@@ -442,6 +480,12 @@ export function renderModel(holder: HTMLElement, host: Pick<FloorPlanHost, "mani
         // Walls between rooms stop a little short of the hull's height, so the two never share a surface.
         const half = run.outer ? 0.08 : 0.045;
         const top = run.outer ? 1 : 0.97;
+        if (isSlanted(run.edge)) {
+          // Its ends stop inside the walls it meets, rather than coming through the far side of them.
+          const [from, to] = edgeEnds(run);
+          (run.outer ? outside : between).along(from, to, half, half * 0.41, 0, top);
+          continue;
+        }
         const x1 = run.x + (run.edge === "n" ? run.length : 0);
         const y1 = run.y + (run.edge === "n" ? 0 : run.length);
         (run.outer ? outside : between).add(run.x - half, 0, run.y - half, x1 + half, top, y1 + half);
@@ -450,6 +494,15 @@ export function renderModel(holder: HTMLElement, host: Pick<FloorPlanHost, "mani
       for (const f of plan.fixtures) {
         if (f.deck !== at || !("edge" in f) || (f.kind !== "door" && f.kind !== "iris")) continue;
         const length = f.length ?? 1;
+        if (isSlanted(f.edge)) {
+          const [a, b] = edgeEnds(f);
+          const at = (s: number) => [a[0] + (b[0] - a[0]) * s, a[1] + (b[1] - a[1]) * s] as const;
+          const jamb = 0.12 / Math.hypot(b[0] - a[0], b[1] - a[1]);
+          between.along(at(0), at(jamb), 0.07, 0, 0, 0.97);
+          between.along(at(1 - jamb), at(1), 0.07, 0, 0, 0.97);
+          leaves.along(at(jamb), at(1 - jamb), 0.03, 0, 0, 0.85);
+          continue;
+        }
         const flatways = f.edge === "n";
         const part = (from: number, to: number, half: number, top: number, into: Boxes) =>
           flatways
@@ -670,8 +723,9 @@ export function renderModel(holder: HTMLElement, host: Pick<FloorPlanHost, "mani
       if (was) draw();
       return;
     }
-    const cell = cellKey(cellOf(hit.point.x), cellOf(hit.point.z));
-    const region = regions(deck).find((r) => r.squares.some(([cx, cy]) => cellKey(cx, cy) === cell));
+    const cell = pieceAt(deck.cells, hit.point.x, hit.point.z);
+    const under = cell === undefined ? "" : keyOf(cell);
+    const region = regions(deck).find((r) => r.squares.some((c) => keyOf(c) === under));
     if (region === undefined) return;
     const key = `${at}:${region.squares[0]!.join()}`;
     if (lit?.key !== key) {
@@ -681,7 +735,7 @@ export function renderModel(holder: HTMLElement, host: Pick<FloorPlanHost, "mani
       model.decks[at]!.add(mesh);
       lit = { mesh, key };
       const label = region.owner === CORRIDOR ? "Corridor" : looksFor(built.manifest.components, built.plan)(region.owner).label;
-      tip.textContent = `${label} · ${deck.name} · ${formatSquares(region.squares.length * CELL * CELL)} squares`;
+      tip.textContent = `${label} · ${deck.name} · ${formatSquares(squaresIn(region.squares))} squares`;
       draw();
     }
     tip.hidden = false;

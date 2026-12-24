@@ -6,16 +6,16 @@ import { describe, expect, it } from "vitest";
 import { check, unreachableDecks } from "./check";
 import { labelPoint, labelSquare, regions, storedEdge, walls } from "./geometry";
 import type { Manifest } from "./manifest";
-import type { FloorPlan } from "./plan";
+import type { Cell, FloorPlan } from "./plan";
 import { turnGroup } from "./edit";
 
-const only = (squares: readonly (readonly [number, number])[]) => ({ squares, fixtures: [], tiles: [] });
+const only = (squares: readonly Cell[]) => ({ squares, fixtures: [], tiles: [] });
 /** A room's floor by itself, sent to a deck or turned, as the groups of FP 10.9 are. */
-const moveSquaresToDeck = (plan: FloorPlan, from: number, squares: readonly (readonly [number, number])[], to: number) => {
+const moveSquaresToDeck = (plan: FloorPlan, from: number, squares: readonly Cell[], to: number) => {
   const done = moveGroupToDeck(plan, from, only(squares), to);
   return done === undefined ? undefined : { plan: done.plan, squares: done.group.squares.map(([x, y]): [number, number] => [x, y]) };
 };
-const turnSquares = (plan: FloorPlan, deck: number, squares: readonly (readonly [number, number])[], how: "turn" | "flip") => {
+const turnSquares = (plan: FloorPlan, deck: number, squares: readonly Cell[], how: "turn" | "flip") => {
   const done = turnGroup(plan, deck, only(squares), how);
   return { plan: done.plan, squares: done.group.squares.map(([x, y]): [number, number] => [x, y]) };
 };

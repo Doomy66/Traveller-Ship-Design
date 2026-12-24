@@ -76,6 +76,10 @@ Built through FP6 on 2026-10-11. Section 11 lists what was settled by default an
 
 4.2.2 **Editing is in whole squares; moving is in half squares.** The brush paints the square under the pointer, a door goes in the square of wall under it, and a fitting or tile is placed on whole squares. Only Select goes in half squares, to slide something that is already drawn half a square to line it up.
 
+4.2.3 **Slanted walls.** A cell can be cut in two, each part of it belonging to a different room or to nothing, so a wall can run on a slant: at 45 degrees, corner to corner of each cell, or at two to one, 27 degrees or 63, which takes two cells to come back to a corner. A part is named by its cell and the corner it fills. "2.5,3,nw" is a half. At two to one a cell is cut from a corner to the middle of a side, into a small part, a quarter of it, and a large one: "nwf" is the small part of a flat slope and "nwt" of a tall one, and "nwF" and "nwT" the large ones. Both parts of one owner are a whole cell again. A cell is cut one way only, so slanted lines meet at the corners of cells. Rooms are joined only across the sides a part has, never through its point. Every one of these slopes measures exactly on this grid. Geomorph tiles and fitted pieces stay square to it. A plan with no slanted walls is saved exactly as before.
+
+4.2.4 **Counting slivers.** The parts of cells along a slanted wall are added up with the rest of the component's squares, and the sum is then counted in whole quarters of a square, a cell being the least that is any use. What is left over is dropped. Adding first is what makes a room count the same wherever it stands and however it is turned.
+
 4.3 A deck grows to fit whatever is painted on it. There is no fixed hull outline in the first version: the outline of the ship is the outline of its squares.
 
 4.3.1 **Every deck shares one grid.** Square (12, 4) on deck 1 is directly above square (12, 4) on deck 2. That is what lets a lift shaft, a hatch or a stairwell join two decks (FP 6.1), and what lets one deck be drawn over another to line them up (FP 10.7).
@@ -90,7 +94,7 @@ Built through FP6 on 2026-10-11. Section 11 lists what was settled by default an
 
 5.1 For each component, `check` compares the squares placed against the target.
 
-5.2 A component short of its target, or over it, is a **warning**, not an error. Plans are drawn by hand and the book's own plans are not exact. The amount by which it is out is shown beside the component.
+5.2 A component short of its target, or over it, is a **warning**, not an error. Plans are drawn by hand and the book's own plans are not exact. The amount by which it is out is shown beside the component. Less than a quarter of a square over is not counted (FP 4.2.4).
 
 5.2.1 Required components not yet started are one warning that names them all, not a warning each. A new plan then opens on a single line of what is left to place.
 
@@ -121,6 +125,8 @@ Built through FP6 on 2026-10-11. Section 11 lists what was settled by default an
 7.1.4 **An opening** is a stretch of wall left out, so two rooms run into one another: a lounge open to a galley, a bridge open to its sensor stations. It is placed like a door, a square for a click or as many as a drag, and moved like one. Nothing is drawn for it in use, on paper or in an export; on screen a faint dotted line shows where it is, so it can be found and moved.
 
 7.1.5 **A wall** can be put in where there is none, to split a room up: a store partitioned off a cargo hold, a cabin partitioned in two. It is clicked or dragged like a door, a square at a time along a grid line, and drawn as the walls round rooms are. It only draws; the squares either side still belong to the same component and count as before. A door, iris valve or opening can share its edge with a wall put in, and cuts through it whichever was placed first; placing one never takes the wall away, nor does putting a wall in take a door away. A drag runs the way the pointer goes, across or down, along the grid line nearest where it began, which holds for doors and openings too.
+
+7.1.6 **In a slanted wall** doors, iris valves and openings go in as they do in any other: a click for one a square long, measured across the page or, for a steep wall, down it, and a drag along the wall for a wider one, by half squares at 45 degrees and whole ones at two to one. That makes the least one 1.41 squares wide at 45 degrees, or less where the wall is shorter, and 1.12 at two to one. Near both a slanted wall and a level one, the nearer has it. A wall put in takes whichever slope is nearest the drag.
 
 7.1.2 Every piece on squares, from the library or a geomorph tile, can be **turned** a quarter at a time and **flipped**, mirrored left to right, which is how a port-side layout becomes a starboard one. A flipped piece is mirrored about its own middle before it is turned, so it keeps its footprint. R turns and F flips the selected piece, or the next one to be placed. A selected room, or several things together, turns and flips as one, its doors, furniture and tiles with it, about the middle of the box around its rooms, kept to the half square so that four turns or two flips put it back exactly; like a moved room, it replaces what it lands on.
 
@@ -199,6 +205,14 @@ Built through FP6 on 2026-10-11. Section 11 lists what was settled by default an
 10.10 **Mirror.** With Mirror on, painting, erasing, and placing doors, lifts, pieces and tiles happen on both sides of a middle line at once. The line runs the way the ship points (FP 13.4), where the plan is most nearly the same either side of it. It is dragged by the grip at its end, to the half square, and a double click there turns it. A stateroom's other half is another stateroom, the one already across from it or the next not drawn; one that reaches the line is a single room. Moving and deleting are not mirrored.
 
 10.11 A ship with nothing laid out opens with what to do first: a suggested layout (FP 7.9), or how to draw one.
+
+10.12 **On the slant.** Slanted walls (FP 4.2.3) are drawn three ways, all with Mirror, Undo and the size by the pointer as usual.
+
+10.12.1 **Cut** draws a line and takes off what is outside it, as far as the square corner of the line's own box: the corner of a room, or a whole side of the ship, through however many rooms the line runs past. The line takes whichever slope is nearest the drag, 45 degrees or two to one, flat or steep. The outside is the side with less of the rooms the line goes through; Shift takes the other. The piece is shown before it goes. It goes to the room next to it, or to nobody where there is only space, unless something else is chosen over the deck: taken away, made corridor, or made any component's. Doors and fittings left standing on nothing go with it.
+
+10.12.2 **Slant**, beside Boxes, makes a drag with Room, Corridor or Erase draw on a slope, which is chosen over the deck: 45 degrees, shallow or steep. Corner to corner it is a box turned to that slope. Along the slope, or square to it, it is a corridor about a square wide, 1.06 at 45 degrees and 1.12 at two to one, whose ends lie along the grid, each whichever way it meets more of what is there. Shift draws a level box.
+
+10.12.3 **Straighten** turns the steps up a slope into one line: half of each step that stands out comes off and half of each that goes in is filled, so the floor comes to the same but for half a step at an end. In the Deck menu it does the deck's own outline, and over a selected room that room's, whose neighbours give and take. Steps are in and out by turns, all alike: three corners or more, one, two or three squares each way, for 45 degrees, and four or more, one by two or two by four, for two to one. A corner with a door on it is left as it is.
 
 ## 11. Open questions
 

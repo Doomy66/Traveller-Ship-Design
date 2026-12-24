@@ -31,13 +31,13 @@ import {
 } from "./edit";
 import { exportPng, exportSvg } from "./export";
 import type { Bounds, Region } from "./geometry";
-import { bounds, regions, storedEdge, walls } from "./geometry";
+import { bounds, middleOf, regions, storedEdge, walls } from "./geometry";
 import type { IconName } from "./icons";
 import { icon } from "./icons";
 import { suggestedDecks, suggestLayout } from "./layout";
 import type { Component, ComponentGroup, Manifest } from "./manifest";
 import { squaresPerRoom } from "./manifest";
-import type { AccessKind, EdgeFixture, EdgeKind, Fixture, FloorPlan, Group, Owner, PlacedTile, Rotation } from "./plan";
+import type { AccessKind, Cell, EdgeFixture, EdgeKind, Fixture, FloorPlan, Group, Owner, PlacedTile, Rotation, Stretch } from "./plan";
 import {
   addDeck,
   CORRIDOR,
@@ -62,6 +62,18 @@ import {
   replaceFixture,
   replaceTile,
   shiftDeck,
+  allSquares,
+  edgeEnds,
+  usable,
+  SLANTS,
+  keyOf,
+  middleOfCell,
+  pieceAt,
+  slantEnds,
+  slopeOf,
+  shifted,
+  squaresIn,
+  edgeSize,
   tiledSquares,
   tileFootprint,
   withoutPieces,
@@ -73,6 +85,7 @@ import {
 import type { LabelMode } from "./render";
 import {
   cellsPath,
+  edgePath,
   fixturesMarkup,
   floorsMarkup,
   gridMarkup,
@@ -90,6 +103,8 @@ import {
   unmatchedAccessMarkup,
   wallsMarkup,
 } from "./render";
+import type { NearSlant, SlantLine, Tilt } from "./slant";
+import { besideCut, cutOff, distanceTo, lineOf, piecesUnder, sidesOf, sideToCut, slanted, slantNear, slantSpan, straighten, takenOff, TILTS, triangleOn } from "./slant";
 import { heading } from "./solid";
 import type { SymbolCategory } from "./symbols";
 import { ACCESS_SYMBOLS, CATEGORY_LABELS, footprint, symbolById, SYMBOLS } from "./symbols";
@@ -135,6 +150,7 @@ type Tool =
   | { readonly kind: "paint"; readonly owner: Owner }
   | { readonly kind: "corridor" }
   | { readonly kind: "erase" }
+  | { readonly kind: "cut" }
   | { readonly kind: "edge"; readonly edge: EdgeKind }
   | { readonly kind: "access"; readonly access: AccessKind; readonly symbol?: string }
   | { readonly kind: "symbol"; readonly id: string }
@@ -185,7 +201,7 @@ const EDGE_NAMES: Readonly<Record<EdgeKind, string>> = { door: "Door", iris: "Ir
 
 /** The keys, as the help lists them. FP 10.6.1. */
 const KEYS: readonly (readonly [string, readonly (readonly [string, string])[]])[] = [
-  ["Tools", [["V", "Select and move"], ["B", "Paint the last room again"], ["C", "Corridor"], ["E", "Erase"], ["D  I", "Door, iris valve"], ["O  W", "Opening, wall"], ["L  H  S", "Lift, hatch, stairs"], ["X", "Boxes or a brush; Shift for the other"], ["M", "Mirror: both sides at once"], ["Alt + click", "Paint with what is under the pointer"]]],
+  ["Tools", [["V", "Select and move"], ["B", "Paint the last room again"], ["C", "Corridor"], ["E", "Erase"], ["K", "Cut on a slant: a room's corner, or a whole side of the ship"], ["D  I", "Door, iris valve"], ["O  W", "Opening, wall"], ["L  H  S", "Lift, hatch, stairs"], ["X", "Boxes or a brush; Shift for the other"], ["N", "Draw on the slant"], ["M", "Mirror: both sides at once"], ["Alt + click", "Paint with what is under the pointer"]]],
   ["What is selected", [["Drag, arrows", "Move it by half squares; Shift + arrow for a whole one"], ["R  F", "Turn, flip"], ["Ctrl + D", "Another beside it"], ["Ctrl + C  X  V", "Copy, cut, paste: in the same place on another deck, or the nearest space"], ["Delete", "Take it away"], ["Page Up  Down", "Send it a deck up or down"], ["Shift + drag", "Everything in a box"], ["Ctrl + click", "Add one, or leave it out"], ["Ctrl + A", "Everything on the deck"], ["Right-click", "Put the tool down and select what is there"], ["Esc", "Let go"]]],
   ["Looking", [["Wheel", "Zoom"], ["Right-drag, Space + drag", "Move the view"], ["0", "Fit the ship in"], ["[  ]", "The deck above, the deck below"], ["Ctrl + Z  Y", "Undo, redo"]]],
 ];
@@ -244,7 +260,11 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
   /** What was last painted, for B to take up again. */
   let lastOwner: Owner | undefined;
   /** Whether a drag paints a rectangle or wherever the brush goes; Shift does the other. FP 10.3. */
-  let shape: "box" | "brush" = "box";
+  let shape: "box" | "brush" | "slant" = "box";
+  /** The slope Slant draws at. FP 10.12.2. */
+  let tilt: Tilt = "45";
+  /** Who has the piece Cut takes off: the room next to it, nobody, or whoever is chosen. FP 10.12.1. */
+  let cutTo: "beside" | "nobody" | Owner = "beside";
   /** The line both sides are painted about, while mirroring. FP 10.10. */
   let mirror: MiddleLine | undefined;
   let rotation: Rotation = 0;
@@ -476,6 +496,7 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
         item("room", "Room", "B", "Paint a room: the last one again, or the first still to place. Pick another on the left.", tool.kind === "paint", paintAgain),
         item("corridor", "Corridor", "C", "Paint corridor and access space, which belongs to no component", tool.kind === "corridor", () => selectTool({ kind: "corridor" })),
         item("erase", "Erase", "E", "Clear the deck: a box takes the pieces in it too, a brush only the floor", tool.kind === "erase", () => selectTool({ kind: "erase" })),
+        item("cut", "Cut", "K", "Cut on a slant: drag a line across a room's corner, or along a whole side of the ship, and what is outside it comes off", tool.kind === "cut", () => selectTool({ kind: "cut" })),
       ),
       set(
         edge("door", "Door", "D", "Click a wall for a door; drag along it for a wider one"),
@@ -491,7 +512,8 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
         access("stairs", "Stairs", "S", "Stairs join decks where they line up", "stairs"),
       ),
       set(
-        item(shape, shape === "box" ? "Boxes" : "Brush", "X", shape === "box" ? "A drag paints a rectangle; Shift for a brush. Click to paint with a brush." : "A drag paints wherever it goes; Shift for a rectangle. Click to paint in boxes.", false, swapShape),
+        item(shape === "brush" ? "brush" : "box", shape === "brush" ? "Brush" : "Boxes", "X", shape !== "brush" ? "A drag paints a rectangle; Shift for a brush. Click to paint with a brush." : "A drag paints wherever it goes; Shift for a rectangle. Click to paint in boxes.", false, swapShape),
+        item("slant", "Slant", "N", "Draw rooms and corridors on a slant: drag along the slope for a corridor, corner to corner for a room", shape === "slant", swapSlant),
         item("mirror", "Mirror", "M", "Paint both sides of the ship at once, doors and pieces too", mirror !== undefined, toggleMirror),
       ),
       set(
@@ -520,6 +542,14 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
   function swapShape(): void {
     shape = shape === "box" ? "brush" : "box";
     drawTools();
+    drawInspector();
+    drawStatus();
+  }
+
+  function swapSlant(): void {
+    shape = shape === "slant" ? "box" : "slant";
+    drawTools();
+    drawInspector();
     drawStatus();
   }
 
@@ -1078,6 +1108,7 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
       button("Rename…", rename, { class: "fp-item" }),
       button("Move up the order", () => move(-1), { class: "fp-item", ...(deck === 0 ? { disabled: "" } : {}) }),
       button("Move down the order", () => move(1), { class: "fp-item", ...(deck >= decks.length - 1 ? { disabled: "" } : {}) }),
+      button("Straighten stepped edges", () => commit(straighten(plan(), deck)), { class: "fp-item", title: "Turn the steps up the ship's slopes into straight walls, for the same floor", ...(straighten(plan(), deck) === plan() ? { disabled: "" } : {}) }),
       button("Delete deck", () => {
         const d = plan().decks[deck];
         const used = d !== undefined && (Object.keys(d.cells).length > 0 || plan().tiles.some((t) => t.deck === deck) || plan().fixtures.some((f) => f.deck === deck));
@@ -1217,6 +1248,13 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
     return { px, py, x, y, fx: (px - x) / CELL, fy: (py - y) / CELL };
   }
 
+  /** What is painted under the pointer. */
+  function ownerAt(p: Point): Owner | undefined {
+    const cells = plan().decks[deck]?.cells ?? {};
+    const piece = pieceAt(cells, p.px, p.py);
+    return piece === undefined ? undefined : cells[keyOf(piece)];
+  }
+
   /** The half-square stretch of wall nearest the pointer, in the stored north-or-west form, and how far away it is in squares. */
   function nearestEdge(p: Point) {
     const choices = [
@@ -1237,7 +1275,18 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
   }
 
   /** The whole-square wall nearest the pointer, in the stored north-or-west form, for putting a door in. */
-  function nearestWall(p: Point): { x: number; y: number; edge: "n" | "w" } {
+  function nearestWall(p: Point): { x: number; y: number; edge: "n" | "w" } | NearSlant {
+    const d = plan().decks[deck];
+    const slant = d === undefined ? undefined : slantNear(d, p.px, p.py, 0.45);
+    // A slanted wall within reach comes first, unless a level one is nearer and is really there.
+    if (d !== undefined && slant !== undefined) {
+      const level = nearestEdge(p);
+      const here = level.distance < slant.distance && walls(d).some((side) => {
+        const e = storedEdge(side);
+        return e.x === level.x && e.y === level.y && e.edge === level.edge;
+      });
+      if (!here) return slant;
+    }
     const sx = Math.floor(p.px);
     const sy = Math.floor(p.py);
     const fx = p.px - sx;
@@ -1266,13 +1315,17 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
 
   /** The door or iris valve in the wall nearest the pointer, if the pointer is close to it. */
   function edgeFixtureAt(p: Point): number | undefined {
-    const edge = nearestEdge(p);
-    if (edge.distance > 0.2) return undefined;
-    const key = `${edge.x},${edge.y},${edge.edge}`;
+    const near: { x: number; y: number; edge: Stretch; distance: number }[] = [
+      nearestEdge(p),
+      ...SLANTS.map((edge) => ({ x: p.x, y: p.y, edge, distance: distanceTo(p.x, p.y, edge, p.px, p.py) })),
+    ].filter((e) => e.distance <= 0.2).sort((a, b) => a.distance - b.distance);
     const fixtures = plan().fixtures;
-    for (let i = fixtures.length - 1; i >= 0; i--) {
-      const f = fixtures[i]!;
-      if (f.deck === deck && "edge" in f && edgesOf(f).includes(key)) return i;
+    for (const { x, y, edge } of near) {
+      const key = `${x},${y},${edge}`;
+      for (let i = fixtures.length - 1; i >= 0; i--) {
+        const f = fixtures[i]!;
+        if (f.deck === deck && "edge" in f && edgesOf(f).includes(key)) return i;
+      }
     }
     return undefined;
   }
@@ -1290,7 +1343,7 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
     return undefined;
   }
 
-  /** Which room each cell of a deck is in, worked out once for each deck as it stands. */
+  /** Which room each cell of a deck is in, or half of one, worked out once for each deck as it stands. */
   const roomMaps = new WeakMap<object, Map<string, Region>>();
   function roomAt(x: number, y: number): Region | undefined {
     const d = plan().decks[deck];
@@ -1298,10 +1351,11 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
     let map = roomMaps.get(d);
     if (map === undefined) {
       map = new Map();
-      for (const region of regions(d)) for (const [a, b] of region.squares) map.set(cellKey(a, b), region);
+      for (const region of regions(d)) for (const c of region.squares) map.set(keyOf(c), region);
       roomMaps.set(d, map);
     }
-    return map.get(cellKey(x, y));
+    const piece = pieceAt(d.cells, x, y);
+    return piece === undefined ? undefined : map.get(keyOf(piece));
   }
 
   /** Less anything hidden, so nothing unseen is moved or taken away. FP 10.4.1. */
@@ -1319,7 +1373,7 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
     if (fixture !== undefined) out.push({ type: "fixture", index: fixture });
     const edge = edgeFixtureAt(p);
     if (edge !== undefined) out.push({ type: "fixture", index: edge });
-    const region = roomAt(p.x, p.y);
+    const region = roomAt(p.px, p.py);
     if (region !== undefined) out.push(asRoom(region));
     const tile = tileAt(p.px, p.py);
     if (tile !== undefined) out.push({ type: "tile", index: tile });
@@ -1331,8 +1385,8 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
     if (a === undefined || b === undefined || a.type !== b.type) return false;
     if (a.type === "group" || b.type === "group") {
       if (a.type !== "group" || b.type !== "group" || a.room !== b.room || a.squares.length !== b.squares.length) return false;
-      const [x, y] = a.squares[0] ?? [];
-      return b.squares.some(([u, v]) => u === x && v === y);
+      const first = a.squares[0];
+      return first !== undefined && b.squares.some((c) => keyOf(c) === keyOf(first));
     }
     return a.index === b.index;
   }
@@ -1347,8 +1401,8 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
   function gather(x0: number, y0: number, x1: number, y1: number, wholeRooms: boolean): Group {
     const inside = (x: number, y: number) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
     const d = plan().decks[deck];
-    const cellInside = ([x, y]: readonly [number, number]) => inside(x + CELL / 2, y + CELL / 2);
-    let squares: (readonly [number, number])[];
+    const cellInside = (cell: Cell) => inside(...middleOfCell(cell));
+    let squares: Cell[];
     if (!wholeRooms || d === undefined) {
       squares = Object.keys(d?.cells ?? {}).map(parseCell).filter(cellInside);
     } else {
@@ -1358,17 +1412,15 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
           squares.push(...region.squares.filter(cellInside));
           continue;
         }
-        const mx = region.squares.reduce((sum, [x]) => sum + x, 0) / region.squares.length + CELL / 2;
-        const my = region.squares.reduce((sum, [, y]) => sum + y, 0) / region.squares.length + CELL / 2;
-        if (inside(mx, my)) squares.push(...region.squares);
+        if (inside(...middleOf(region))) squares.push(...region.squares);
       }
     }
     const fixtures: number[] = [];
     for (const [i, f] of plan().fixtures.entries()) {
       if (f.deck !== deck || (!piecesShown && !("edge" in f) && f.kind === "symbol")) continue;
       if ("edge" in f) {
-        const len = f.length ?? 1;
-        if (f.edge === "n" ? inside(f.x + len / 2, f.y) : inside(f.x, f.y + len / 2)) fixtures.push(i);
+        const [w, h] = edgeSize(f);
+        if (inside(f.x + w / 2, f.y + h / 2)) fixtures.push(i);
       } else {
         const [w, h] = pieceSize(f);
         if (inside(f.x + w / 2, f.y + h / 2)) fixtures.push(i);
@@ -1396,7 +1448,7 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
     const group = asGroup(sel);
     const add = asGroup(item);
     const has = (list: readonly number[], i: number) => list.includes(i);
-    const key = ([x, y]: readonly [number, number]) => `${x},${y}`;
+    const key = keyOf;
     const inside = new Set(group.squares.map(key));
     // A room is in if its floor is: the door it shares with its neighbour may have come with that.
     const already =
@@ -1421,7 +1473,8 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
 
   /** Whether a point is on something in a group, so a drag there moves the group. */
   function inGroup(group: Group, p: Point): boolean {
-    if (group.squares.some(([x, y]) => x === p.x && y === p.y)) return true;
+    const piece = pieceAt(plan().decks[deck]?.cells ?? {}, p.px, p.py);
+    if (piece !== undefined && group.squares.some((c) => keyOf(c) === keyOf(piece))) return true;
     const fixture = fixtureAt(p.px, p.py) ?? edgeFixtureAt(p);
     if (fixture !== undefined && group.fixtures.includes(fixture)) return true;
     const tile = tileAt(p.px, p.py);
@@ -1445,8 +1498,7 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
       const f = plan().fixtures[sel.index];
       if (f === undefined) return "";
       if ("edge" in f) {
-        const len = f.length ?? 1;
-        return f.edge === "n" ? outline(f.x, f.y - 0.2, len, 0.4) : outline(f.x - 0.2, f.y, 0.4, len);
+        return stripMarkup({ ...f, x: f.x + dx, y: f.y + dy }, 0.25, `fill="none" stroke="${colour}" stroke-width="2" vector-effect="non-scaling-stroke" stroke-dasharray="6 4"`, 0.05);
       }
       const [w, h] = pieceSize(f);
       const ghost =
@@ -1456,17 +1508,17 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
       return ghost + outline(f.x, f.y, w, h);
     }
     const still = dx === 0 && dy === 0;
-    const moved = sel.squares.map(([x, y]) => [x + dx, y + dy] as const);
+    const moved = sel.squares.map((c) => shifted(c, dx, dy));
     const floor = moved.length === 0 ? "" : `<path d="${cellsPath(moved)}" fill="${colour}" fill-opacity="${still ? 0.16 : 0.3}"/>${outlineMarkup(moved, colour)}`;
     // A room's own furniture is not marked piece by piece; its outline says enough.
     if (sel.room !== undefined && still) return floor;
     // In a wider selection, only what stands clear of the rooms picked up is marked by itself.
-    const covered = new Set(still ? moved.map(([x, y]) => cellKey(x, y)) : []);
+    const covered: Record<string, Owner> = Object.fromEntries(still ? moved.map((c) => [keyOf(c), "it"]) : []);
     const clear = (i: number) => {
       const f = plan().fixtures[i];
-      if (f === undefined || covered.size === 0) return true;
+      if (f === undefined || moved.length === 0) return true;
       const [w, h] = "edge" in f ? [0, 0] : pieceSize(f);
-      return !covered.has(cellKey(cellOf(f.x + w / 2), cellOf(f.y + h / 2)));
+      return pieceAt(covered, f.x + w / 2, f.y + h / 2) === undefined;
     };
     return [
       floor,
@@ -1475,15 +1527,17 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
     ].join("");
   }
 
+  /** A strip lying along a door's stretch of wall, so far out each side of it and so far on past its ends. */
+  function stripMarkup(f: Pick<EdgeFixture, "x" | "y" | "edge" | "length">, out: number, look: string, past = 0): string {
+    const [a, b] = edgeEnds(f);
+    const [w, h] = [b[0] - a[0], b[1] - a[1]];
+    return `<rect transform="translate(${a[0]} ${a[1]}) rotate(${(Math.atan2(h, w) * 180) / Math.PI})" x="${-past}" y="${-out}" width="${Math.hypot(w, h) + past * 2}" height="${out * 2}" ${look}/>`;
+  }
+
   /** A line round cells, as thick on screen at any zoom. */
-  function outlineMarkup(cells: readonly (readonly [number, number])[], colour: string, opacity = 1): string {
-    const round = { name: "", cells: Object.fromEntries(cells.map(([x, y]) => [cellKey(x, y), "it"])) };
-    const d = walls(round)
-      .map((side) => {
-        const e = storedEdge(side);
-        return e.edge === "n" ? `M${e.x} ${e.y}h${CELL}` : `M${e.x} ${e.y}v${CELL}`;
-      })
-      .join("");
+  function outlineMarkup(cells: readonly Cell[], colour: string, opacity = 1): string {
+    const round = { name: "", cells: Object.fromEntries(cells.map((c) => [keyOf(c), "it"])) };
+    const d = walls(round).map((side) => edgePath(storedEdge(side))).join("");
     return `<path d="${d}" fill="none" stroke="${colour}" stroke-opacity="${opacity}" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linecap="square" pointer-events="none"/>`;
   }
 
@@ -1530,6 +1584,21 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
         act(flipped ? "Flip (flipped)" : "Flip", flip, "Mirror it (F)"),
         act("Done", () => selectTool({ kind: "move" }), "Back to selecting (Esc)"),
       );
+    } else if (shape === "slant" && strokeOwner() !== null) {
+      const names: Readonly<Record<Tilt, string>> = { 45: "45°", 27: "Shallow, 2 to 1", 63: "Steep, 2 to 1" };
+      parts.push(
+        el("strong", {}, ["Slope"]),
+        ...TILTS.map((t) => button(names[t], () => { tilt = t; drawInspector(); }, { class: `fp-small${t === tilt ? " on" : ""}`, "aria-pressed": String(t === tilt), title: "The slope a drag draws at, and the one square to it" })),
+        act("Level", swapSlant, "Back to level boxes (N)"),
+      );
+    } else if (tool.kind === "cut") {
+      const to = el("select", { "aria-label": "Who has the piece cut off", title: "What becomes of the piece cut off" });
+      to.append(new Option("goes to what is next to it", "beside"), new Option("is taken away", "nobody"), new Option("becomes corridor", CORRIDOR));
+      for (const { component, number } of numbered(components())) to.append(new Option(`becomes ${number}. ${shortLabel(component)}`, component.key));
+      to.value = cutTo;
+      if (to.value === "") to.value = cutTo = "beside";
+      to.addEventListener("change", () => (cutTo = to.value));
+      parts.push(el("strong", {}, ["The piece cut off"]), to, act("Done", () => selectTool({ kind: "move" }), "Back to selecting (Esc)"));
     } else if (selection !== undefined && drag?.moved !== true) {
       const sel = selection;
       const edge = sel.type === "fixture" ? plan().fixtures[sel.index] : undefined;
@@ -1544,11 +1613,13 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
         pick.append(new Option("Corridor", CORRIDOR));
         pick.value = key;
         pick.addEventListener("change", () => reassign(pick.value));
-        const size = formatSquares(sel.squares.length * CELL * CELL);
+        const size = formatSquares(squaresIn(sel.squares));
         const component = components().find((c) => c.key === key);
         const tally = report.tallies.find((t) => t.key === key);
         const wanted = component === undefined || tally === undefined || tally.target === 0 ? "" : component.rooms > 1 ? ` of ${squaresPerRoom(component)}` : formatSquares(tally.placed) === size ? ` of ${tally.target}` : ` here, ${formatSquares(tally.placed)} of ${tally.target}`;
         parts.push(pick, el("span", { class: "fp-count" }, [`${size}${wanted} squares`]));
+        const region = roomOf(sel);
+        if (region !== undefined && straighten(plan(), deck, region) !== plan()) parts.push(act("Straighten", () => straightenRoom(region), "Turn the steps in its edges into straight lines"));
         if (known) parts.push(act("Paint", () => selectTool(room === CORRIDOR ? { kind: "corridor" } : { kind: "paint", owner: room }), "Take up its brush, to add to it"));
       } else {
         parts.push(el("strong", {}, [titleOf(sel)]));
@@ -1573,23 +1644,43 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
     inspector.replaceChildren(...parts);
   }
 
+  /** The room a selection is, if it is one. */
+  function roomOf(sel: Selection): Region | undefined {
+    const first = sel.type === "group" && sel.room !== undefined ? sel.squares[0] : undefined;
+    return first === undefined ? undefined : roomAt(...middleOfCell(first));
+  }
+
+  /** Straighten a room's steps, and keep it selected. FP 10.12.3. */
+  function straightenRoom(region: Region): void {
+    const next = straighten(plan(), deck, region);
+    const now = next.decks[deck]!;
+    // The room is wherever most of what it was still is.
+    const old = new Set(region.squares.map(keyOf));
+    const share = (r: Region) => r.squares.filter((c) => old.has(keyOf(c))).length;
+    const [same] = regions(now).filter((r) => r.owner === region.owner).sort((a, b) => share(b) - share(a));
+    commit(next, same === undefined ? undefined : { type: "group", room: same.owner, ...withShown(roomGroup(next, deck, same)) });
+  }
+
   /** The room a piece stands in, by where its middle is. */
   function roomUnder(sel: Extract<Selection, { index: number }>): Region | undefined {
     const it = sel.type === "tile" ? plan().tiles[sel.index] : plan().fixtures[sel.index];
     if (it === undefined || "edge" in it) return undefined;
     const [w, h] = "tile" in it ? tileFootprint(it) : pieceSize(it);
-    return roomAt(cellOf(it.x + w / 2), cellOf(it.y + h / 2));
+    return roomAt(it.x + w / 2, it.y + h / 2);
   }
+
+  /** How wide a door is, in squares: one in a slanted wall is longer than the squares it crosses. */
+  const widthOf = (f: EdgeFixture): string => String(Math.round(Math.hypot(...edgeSize(f)) * 100) / 100);
 
   function titleOf(sel: Selection): string {
     if (sel.type === "tile") return plan().tiles[sel.index]?.code ?? "Tile";
     if (sel.type === "fixture") {
       const f = plan().fixtures[sel.index];
       if (f === undefined) return "";
-      if ("edge" in f) return `${EDGE_NAMES[f.kind]}, ${f.length ?? 1} wide`;
+      if ("edge" in f) return `${EDGE_NAMES[f.kind]}, ${widthOf(f)} wide`;
       return symbolById(f.symbol ?? (f.kind === "symbol" ? undefined : ACCESS_SYMBOLS[f.kind]))?.name ?? "Piece";
     }
-    const rooms = new Set(sel.squares.map(([x, y]) => roomAt(x, y))).size;
+    const rooms = new Set(sel.squares.map((c) => roomAt(...middleOfCell(c)))).size;
     const others = sel.fixtures.length + sel.tiles.length;
     const some = (n: number, what: string) => (n === 0 ? [] : [`${n} ${what}${n === 1 ? "" : "s"}`]);
     return [...some(rooms, "room"), ...some(others, others === 1 && rooms === 0 ? "piece" : "piece or door")].join(", ").replace("piece or doors", "pieces and doors");
@@ -1618,7 +1709,7 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
     const done = pasteClip(plan(), deck, clip, px, py, to);
     const { squares, fixtures, tiles } = done.group;
     const d = done.plan.decks[deck];
-    const owners = new Set(squares.map(([a, b]) => d?.cells[cellKey(a, b)]));
+    const owners = new Set(squares.map((c) => d?.cells[keyOf(c)]));
     const [only] = owners;
     const alone = squares.length === 0 && fixtures.length + tiles.length === 1;
     tool = { kind: "move" };
@@ -1655,10 +1746,12 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
    * brush where it last was. With Shift it is a rectangle from where it began.
    */
   let stroke:
-    | { readonly owner: Owner | undefined; cells: Map<string, [number, number]>; last: [number, number]; anchor?: [number, number] }
+    | { readonly owner: Owner | undefined; cells: Map<string, [number, number]>; last: [number, number]; anchor?: [number, number]; slant?: { from: readonly [number, number]; to: readonly [number, number] } }
     | undefined;
-  /** A door, valve, opening or wall being drawn: which way it runs, its line, its two ends along it, and where the drag began. */
-  let doorDrag: { edge: "n" | "w"; fixed: number; start: number; end: number; from: readonly [number, number] } | undefined;
+  /** A door, valve, opening or wall being drawn: which way it runs, its line, its two ends along it, and where the drag began. One in a slanted wall has the cell of that it began in instead of a line. */
+  let doorDrag: { edge: "n" | "w"; fixed: number; start: number; end: number; from: readonly [number, number]; slant?: NearSlant } | undefined;
+  /** A line being drawn with Cut, and whether Shift asks for its other side. */
+  let cutDrag: { from: readonly [number, number]; to: readonly [number, number]; other: boolean } | undefined;
   /** Something being dragged: `again` when it was selected already, so a click without a drag goes on to what is under it. */
   let drag: { from: [number, number]; dx: number; dy: number; again: boolean; moved: boolean } | undefined;
   /** The middle line being dragged along. */
@@ -1681,7 +1774,8 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
   }
 
   /** The cells a stroke covers: everywhere the brush went, or the rectangle from where it began to where it is. */
-  function strokeCells(s: NonNullable<typeof stroke>): [number, number][] {
+  function strokeCells(s: NonNullable<typeof stroke>): readonly Cell[] {
+    if (s.slant !== undefined) return slanted(plan().decks[deck]!, s.slant.from, s.slant.to, tilt).cells;
     if (s.anchor === undefined) return [...s.cells.values()];
     const x0 = Math.min(s.anchor[0], s.last[0]);
     const y0 = Math.min(s.anchor[1], s.last[1]);
@@ -1703,7 +1797,14 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
    */
   function doorSpan(): EdgeFixture | undefined {
     if (doorDrag === undefined || tool.kind !== "edge") return undefined;
-    const { edge, fixed, start, end } = doorDrag;
+    const { edge, fixed, start, end, slant, from: began } = doorDrag;
+    if (slant !== undefined) return { kind: tool.edge, deck, ...slantSpan(plan().decks[deck]!, slant, start, end, tool.edge === "iris") };
+    // A wall put in can run on the slant where there is no wall yet, if that is the way the drag goes.
+    if (tool.edge === "wall" && hover !== undefined) {
+      const [dx, dy] = [Math.abs(hover.px - began[0]), Math.abs(hover.py - began[1])];
+      const line = Math.min(dx, dy) > Math.max(dx, dy) * 0.24 ? lineOf(began, [hover.px, hover.py]) : undefined;
+      if (line !== undefined) return { kind: "wall", deck, x: line.x, y: line.y, edge: line.edge, length: Math.max(line.wide, line.high) };
+    }
     const a = Math.floor(start);
     const b = tool.edge === "iris" ? a : Math.floor(end);
     const from = Math.min(a, b);
@@ -1712,8 +1813,43 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
     return { kind: tool.edge, deck, ...at, edge, ...(length !== 1 ? { length } : {}) };
   }
 
+  /** How far along a slanted wall a point is, as `slantSpan` measures it, twice over for a click. */
+  function alongSlant({ x, y, slant }: NearSlant, p: Point): [number, number] {
+    const [a, b] = slantEnds(x, y, slant);
+    const [wx, wy] = [b[0] - a[0], b[1] - a[1]];
+    const s = ((p.px - a[0]) * wx + (p.py - a[1]) * wy) / (wx * wx + wy * wy);
+    const along = slopeOf(slant).endsWith("t") ? a[1] + wy * s : a[0] + wx * s;
+    return [along, along];
+  }
+
+  /** What Cut would take off just now: its line, the cells to that side of it, and whose they become. FP 10.12.1. */
+  function cutting(): { line: SlantLine; cells: Cell[]; owner: Owner | undefined } | undefined {
+    const d = plan().decks[deck];
+    const line = cutDrag === undefined ? undefined : lineOf(cutDrag.from, cutDrag.to);
+    if (d === undefined || line === undefined) return undefined;
+    const side = sideToCut(d, line);
+    const half = cutDrag!.other ? sidesOf(line).find((h) => h !== side)! : side;
+    const component = components().find((c) => c.key === cutTo);
+    const owner =
+      cutTo === "nobody" ? undefined
+      : cutTo === "beside" ? besideCut(d, line, half)
+      : component !== undefined && component.rooms > 1 ? nextRoom(component, report.tallies.find((t) => t.key === component.key))
+      : cutTo;
+    return { line, cells: triangleOn(line, half), owner };
+  }
+
   function drawPreview(): void {
     const parts: string[] = [];
+    if (cutDrag !== undefined) {
+      const cut = cutting();
+      if (cut !== undefined) {
+        for (const reflect of mirror === undefined ? [(c: Cell) => c] : [(c: Cell) => c, (c: Cell) => mirrorCell(c, mirror!)]) {
+          const cells = cut.cells.map(reflect);
+          const colour = floorColour(cut.owner);
+          parts.push(`<path d="${cellsPath(cells)}" fill="${colour}" opacity="${cut.owner === undefined ? 0.4 : 0.85}"/>${outlineMarkup(cells, cut.owner === undefined ? SCREEN.warn : SCREEN.fixture)}`);
+        }
+      }
+    }
     if (marquee !== undefined) {
       const x = Math.min(marquee.from[0], marquee.to[0]);
       const y = Math.min(marquee.from[1], marquee.to[1]);
@@ -1730,12 +1866,7 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
       const span = doorSpan();
       for (const it of span === undefined ? [] : bothSides(span)) {
         if (!("edge" in it)) continue;
-        const len = it.length ?? 1;
-        parts.push(
-          it.edge === "n"
-            ? `<rect x="${it.x}" y="${it.y - 0.15}" width="${len}" height="0.3" fill="${SCREEN.fixture}" fill-opacity="0.5"/>`
-            : `<rect x="${it.x - 0.15}" y="${it.y}" width="0.3" height="${len}" fill="${SCREEN.fixture}" fill-opacity="0.5"/>`,
-        );
+        parts.push(stripMarkup(it, 0.15, `fill="${SCREEN.fixture}" fill-opacity="0.5"`));
       }
     } else if (hover !== undefined && drag === undefined) {
       if (tool.kind === "symbol") {
@@ -1761,12 +1892,11 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
         parts.push(symbolMarkup({ x: ox, y: oy, rotation, flip: flipped, symbol: tool.symbol ?? ACCESS_SYMBOLS[tool.access] }, SCREEN, symbolHref, 0.6));
       } else if (tool.kind === "edge") {
         const edge = nearestWall(hover);
-        const from = Math.floor(edge.edge === "n" ? hover.px : hover.py);
-        parts.push(
-          edge.edge === "n"
-            ? `<rect x="${from}" y="${edge.y - 0.12}" width="1" height="0.24" fill="${SCREEN.fixture}" fill-opacity="0.35"/>`
-            : `<rect x="${edge.x - 0.12}" y="${from}" width="0.24" height="1" fill="${SCREEN.fixture}" fill-opacity="0.35"/>`,
-        );
+        const span =
+          "slant" in edge ? slantSpan(plan().decks[deck]!, edge, ...alongSlant(edge, hover), true)
+          : edge.edge === "n" ? { ...edge, x: Math.floor(hover.px) }
+          : { ...edge, y: Math.floor(hover.py) };
+        parts.push(stripMarkup(span, 0.12, `fill="${SCREEN.fixture}" fill-opacity="0.35"`));
       } else if (tool.kind === "move") {
         // What a press here would pick up.
         const stack = stackAt(hover);
@@ -1774,6 +1904,9 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
           const it = stack[0];
           parts.push(it.type === "group" ? outlineMarkup(it.squares, SCREEN.fixture, 0.55) : `<g opacity="0.6">${selectionMarkup(it, 0, 0, SCREEN.fixture)}</g>`);
         }
+      } else if (tool.kind === "cut" || (shape === "slant" && strokeOwner() !== null)) {
+        // Where a line would start from: the half square nearest.
+        if (cutDrag === undefined) parts.push(`<circle cx="${toHalf(hover.px)}" cy="${toHalf(hover.py)}" r="0.14" fill="${SCREEN.fixture}" fill-opacity="0.8"/>`);
       } else {
         const [bx, by] = brushAt(hover);
         parts.push(`<rect x="${bx}" y="${by}" width="1" height="1" fill="none" stroke="${floorColour(strokeOwner() ?? undefined)}" stroke-width="0.06"/>`);
@@ -1793,11 +1926,21 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
   /** The size of what is being drawn or how far it has been dragged, and how much of the room that makes. FP 10.3.1. */
   function drawReadout(): void {
     let text = "";
-    if (stroke !== undefined) {
+    if (cutDrag !== undefined) {
+      const cut = cutting();
+      const d = plan().decks[deck];
+      if (cut !== undefined && d !== undefined) {
+        text = `${cut.line.wide} × ${cut.line.high}: ${formatSquares(cut.owner === undefined ? takenOff(d, cut.cells) : squaresIn(piecesUnder(d, cut.cells)))} off${cut.owner === undefined ? "" : ` to ${nameOf(cut.owner)}`}`;
+      }
+      readout.dataset["fit"] = "";
+    } else if (stroke !== undefined) {
       const cells = strokeCells(stroke);
       const [w, h] = stroke.anchor === undefined ? [0, 0] : [Math.abs(stroke.last[0] - stroke.anchor[0]) + 1, Math.abs(stroke.last[1] - stroke.anchor[1]) + 1];
-      const size = formatSquares(cells.length * CELL * CELL);
-      text = stroke.anchor === undefined ? `${size} squares` : `${w} × ${h} = ${size}`;
+      const size = formatSquares(squaresIn(cells));
+      if (stroke.slant !== undefined) {
+        const it = slanted(plan().decks[deck]!, stroke.slant.from, stroke.slant.to, tilt);
+        text = it.band ? `${it.wide.toFixed(2)} wide = ${size}` : `${it.wide.toFixed(2)} × ${it.long.toFixed(2)} = ${size}`;
+      } else text = stroke.anchor === undefined ? `${size} squares` : `${w} × ${h} = ${size}`;
       const owner = stroke.owner;
       const component = owner === undefined ? undefined : components().find((c) => c.key === baseKey(owner));
       const tally = component === undefined ? undefined : report.tallies.find((t) => t.key === component.key);
@@ -1806,12 +1949,17 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
         const n = instanceOf(owner);
         const mine = (o: Owner | undefined) => o !== undefined && (n === undefined ? baseKey(o) === component.key : o === owner);
         // With Mirror, a stateroom's other half is another stateroom, but anything else counts both sides.
-        const all = new Map<string, readonly [number, number]>((mirror === undefined || n !== undefined ? cells : [...cells, ...cells.map((c) => mirrorCell(c, mirror!))]).map((c) => [cellKey(c[0], c[1]), c]));
-        const fresh = [...all.keys()].filter((key) => !mine(there[key])).length * CELL * CELL;
-        const before = n === undefined ? tally.placed : (tally.instances?.[n] ?? 0);
+        const all = new Map<string, Cell>((mirror === undefined || n !== undefined ? cells : [...cells, ...cells.map((c) => mirrorCell(c, mirror!))]).map((c) => [keyOf(c), c]));
+        const fresh = squaresIn([...all.values()].filter((c) => {
+          const piece = pieceAt(there, ...middleOfCell(c));
+          return !mine(piece === undefined ? undefined : there[keyOf(piece)]);
+        }));
+        // Slivers and all, so those of what is there and those of what is new are added up together. FP 4.2.4.
+        const before = [...allSquares(plan())].reduce((sum, square) => sum + (mine(square.owner) ? square.area : 0), 0);
+        const now = usable(before + fresh);
         const target = n === undefined ? tally.target : squaresPerRoom(component);
-        text += `   ${nameOf(owner)} ${formatSquares(before + fresh)} of ${target}`;
-        readout.dataset["fit"] = before + fresh === target ? "met" : before + fresh > target ? "over" : "";
+        text += `   ${nameOf(owner)} ${now} of ${target}`;
+        readout.dataset["fit"] = now === target ? "met" : now > target ? "over" : "";
       } else readout.dataset["fit"] = "";
     } else if (drag?.moved === true) {
       const way = (v: number, more: string, less: string) => (v === 0 ? [] : [`${v > 0 ? more : less} ${Math.abs(v)}`]);
@@ -1819,7 +1967,7 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
       readout.dataset["fit"] = "";
     } else if (doorDrag !== undefined) {
       const span = doorSpan();
-      text = span === undefined || (span.length ?? 1) === 1 ? "" : `${span.length} wide`;
+      text = span === undefined || (span.length ?? 1) === 1 ? "" : `${widthOf(span)} wide`;
       readout.dataset["fit"] = "";
     }
     readout.hidden = text === "" || hover === undefined;
@@ -1843,15 +1991,17 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
   function drawStatus(): void {
     if (hover === undefined) statusWhere.textContent = "";
     else {
-      const owner = plan().decks[deck]?.cells[cellKey(hover.x, hover.y)];
+      const owner = ownerAt(hover);
       statusWhere.textContent = `${hover.px.toFixed(1)}, ${hover.py.toFixed(1)}  ${owner === undefined ? "Empty" : nameOf(owner)}`;
     }
     const other = shape === "box" ? "Shift for a brush" : "Shift for a box";
+    const drags = { box: "Drag a box", brush: "Drag to paint", slant: "Drag along a slope for a corridor, corner to corner for a room" }[shape];
     const hints: Record<Tool["kind"], string> = {
       move: selection === undefined ? "Click a room, a piece or a door to select it; drag to move it. Shift+drag selects everything in a box." : "Drag or arrows move it, by half squares. Click it again for what is under it. Ctrl+click adds more.",
-      paint: `Painting ${tool.kind === "paint" ? nameOf(tool.owner) : ""}. ${shape === "box" ? "Drag a box" : "Drag to paint"}; ${other}. Alt+click paints with what is under the pointer.`,
-      corridor: `Painting corridor. ${shape === "box" ? "Drag a box" : "Drag to paint"}; ${other}.`,
-      erase: shape === "box" ? "Drag a box to clear it, pieces and all; Shift for a brush, which clears only floor." : "Drag to clear floor; Shift for a box, which takes the pieces too.",
+      paint: `Painting ${tool.kind === "paint" ? nameOf(tool.owner) : ""}. ${drags}; ${other}. Alt+click paints with what is under the pointer.`,
+      corridor: `Painting corridor. ${drags}; ${other}.`,
+      cut: "Drag a line across a room's corner, or along a side of the ship, at 45° or two to one: what is outside it comes off. Shift takes the other side.",
+      erase: shape === "slant" ? "Drag on the slant to clear floor; Shift for a box, which takes the pieces too." : shape === "box" ? "Drag a box to clear it, pieces and all; Shift for a brush, which clears only floor." : "Drag to clear floor; Shift for a box, which takes the pieces too.",
       edge:
         tool.kind !== "edge" ? "" : { door: "Click a wall for a door, drag along it for a wider one. Click it again to take it out.", iris: "Click a wall for an iris valve. Click it again to take it out.", open: "Click a wall to take a square of it out, drag along it for more.", wall: "Click a square's edge for a wall, drag along the line for a longer one." }[tool.edge],
       access: "Click to place it. R turns, F flips.",
@@ -1882,7 +2032,7 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
     }
     // Alt and a click takes up the brush of whatever is under the pointer. FP 10.6.1.
     if (event.altKey) {
-      const owner = plan().decks[deck]?.cells[cellKey(p.x, p.y)];
+      const owner = ownerAt(p);
       if (owner === CORRIDOR) selectTool({ kind: "corridor" });
       else if (owner !== undefined && components().some((c) => c.key === baseKey(owner))) selectTool({ kind: "paint", owner });
       return;
@@ -1910,9 +2060,19 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
       drawPreview();
       return;
     }
+    if (tool.kind === "cut") {
+      cutDrag = { from: [p.px, p.py], to: [p.px, p.py], other: event.shiftKey };
+      drawPreview();
+      return;
+    }
     const owner = strokeOwner();
     if (owner !== null) {
       const start = brushAt(p);
+      if (shape === "slant" && !event.shiftKey) {
+        stroke = { owner, cells: new Map(), last: start, slant: { from: [p.px, p.py], to: [p.px, p.py] } };
+        drawPreview();
+        return;
+      }
       stroke = { owner, cells: new Map(), last: start, ...((shape === "box") !== event.shiftKey ? { anchor: start } : {}) };
       sweep(stroke, start);
       drawPreview();
@@ -1920,6 +2080,12 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
     }
     if (tool.kind === "edge") {
       const edge = nearestWall(p);
+      if ("slant" in edge) {
+        const [along] = alongSlant(edge, p);
+        doorDrag = { edge: "n", fixed: 0, start: along, end: along, from: [p.px, p.py], slant: edge };
+        drawPreview();
+        return;
+      }
       const along = edge.edge === "n" ? p.px : p.py;
       doorDrag = { edge: edge.edge, fixed: edge.edge === "n" ? edge.y : edge.x, start: along, end: along, from: [p.px, p.py] };
       drawPreview();
@@ -2006,6 +2172,16 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
       drawReadout();
       return;
     }
+    if (cutDrag !== undefined) {
+      cutDrag = { ...cutDrag, to: [p.px, p.py], other: event.shiftKey };
+      drawPreview();
+      return;
+    }
+    if (stroke?.slant !== undefined) {
+      stroke.slant = { ...stroke.slant, to: [p.px, p.py] };
+      drawPreview();
+      return;
+    }
     if (stroke !== undefined) {
       const next = brushAt(p);
       if (next[0] !== stroke.last[0] || next[1] !== stroke.last[1]) {
@@ -2013,6 +2189,11 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
         stroke.last = next;
         drawPreview();
       } else drawReadout();
+      return;
+    }
+    if (doorDrag?.slant !== undefined) {
+      doorDrag = { ...doorDrag, end: alongSlant(doorDrag.slant, p)[0] };
+      drawPreview();
       return;
     }
     if (doorDrag !== undefined) {
@@ -2028,17 +2209,28 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
           : { ...doorDrag, edge: "w", fixed: Math.round(ox), start: oy, end: oy };
       }
       const end = doorDrag.edge === "n" ? p.px : p.py;
-      if (Math.floor(end) !== Math.floor(doorDrag.end)) {
+      if (Math.floor(end) !== Math.floor(doorDrag.end) || (tool.kind === "edge" && tool.edge === "wall")) {
         doorDrag = { ...doorDrag, end };
         drawPreview();
       } else drawReadout();
       return;
     }
-    if (before === undefined || before.x !== p.x || before.y !== p.y || tool.kind === "edge" || tool.kind === "symbol" || tool.kind === "tile" || tool.kind === "move") {
+    if (before === undefined || before.x !== p.x || before.y !== p.y || tool.kind === "edge" || tool.kind === "symbol" || tool.kind === "tile" || tool.kind === "move" || tool.kind === "cut" || shape === "slant") {
       drawStatus();
       drawPreview();
     }
   });
+
+  /** Take off what Cut has marked, on both sides with Mirror. FP 10.12.1. */
+  function endCut(): void {
+    const cut = cutting();
+    cutDrag = undefined;
+    if (cut !== undefined) {
+      const next = cutOff(plan(), deck, cut.cells, cut.owner);
+      commit(mirror === undefined ? next : cutOff(next, deck, cut.cells.map((c) => mirrorCell(c, mirror!)), cut.owner));
+    }
+    drawPreview();
+  }
 
   function endStroke(): void {
     if (stroke === undefined) return;
@@ -2062,6 +2254,12 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
       return;
     }
     const cells = strokeCells(done);
+    if (done.slant !== undefined && done.owner === undefined) {
+      const both = mirror === undefined ? cells : [...cells, ...cells.map((c) => mirrorCell(c, mirror!))];
+      commit(cutOff(plan(), deck, both, undefined));
+      drawPreview();
+      return;
+    }
     commit(mirror === undefined ? paint(plan(), deck, cells, done.owner) : paintBoth(plan(), deck, cells, done.owner, mirror, roomsOf));
     advanceStateroom();
   }
@@ -2131,7 +2329,7 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
     } else {
       commit(moveGroup(plan(), deck, sel, dx, dy), {
         ...sel,
-        squares: sel.squares.map(([x, y]) => [toHalf(x + dx), toHalf(y + dy)] as const),
+        squares: sel.squares.map((c) => shifted(c, dx, dy)),
       });
     }
   }
@@ -2169,6 +2367,7 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
     if (marquee !== undefined) endMarquee();
     else if (drag !== undefined) endDrag();
     else if (doorDrag !== undefined) endDoor();
+    else if (cutDrag !== undefined) endCut();
     else endStroke();
   });
   svg.addEventListener("pointercancel", () => {
@@ -2177,12 +2376,13 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
     marquee = undefined;
     stroke = undefined;
     doorDrag = undefined;
+    cutDrag = undefined;
     drag = undefined;
     drawSelection();
     drawPreview();
   });
   svg.addEventListener("pointerleave", () => {
-    if (stroke === undefined && drag === undefined && doorDrag === undefined && marquee === undefined) {
+    if (stroke === undefined && drag === undefined && doorDrag === undefined && cutDrag === undefined && marquee === undefined) {
       hover = undefined;
       drawPreview();
       drawStatus();
@@ -2433,7 +2633,9 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
           l: () => selectTool({ kind: "access", access: "lift" }),
           h: () => selectTool({ kind: "access", access: "hatch", symbol: "sheet-hatch-updown" }),
           s: () => selectTool({ kind: "access", access: "stairs" }),
+          k: () => selectTool({ kind: "cut" }),
           x: swapShape,
+          n: swapSlant,
           m: toggleMirror,
           "0": fit,
           "[": () => showDeck(deck - 1),
@@ -2456,6 +2658,7 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
         marquee = undefined;
         stroke = undefined;
         doorDrag = undefined;
+        cutDrag = undefined;
         drag = undefined;
         selection = undefined;
         selectTool({ kind: "move" });

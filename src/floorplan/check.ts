@@ -10,7 +10,7 @@ import { regions } from "./geometry";
 import type { Component, ComponentGroup, Manifest } from "./manifest";
 import { SQUARES_PER_TON } from "./manifest";
 import type { Fixture, FloorPlan, SquareFixture } from "./plan";
-import { ACCESS_KINDS, allSquares, baseKey, CELL, cellKey, CORRIDOR, squaresUnder, tileFootprint } from "./plan";
+import { ACCESS_KINDS, allSquares, baseKey, cellKey, CORRIDOR, squaresUnder, tileFootprint, usable } from "./plan";
 import { ACCESS_SYMBOLS, footprint, symbolById } from "./symbols";
 
 /** The whole ship may be this far either way of two squares a ton. FP 5.3. */
@@ -64,12 +64,9 @@ export interface Report {
   readonly problems: readonly PlanProblem[];
 }
 
-/** Squares, to the quarter: a cell is a quarter of a square. */
-export const formatSquares = (n: number): string => String(Math.round(n * 100) / 100);
+/** Squares, by the whole quarters in them, as they are counted. FP 4.2.4. */
+export const formatSquares = (n: number): string => String(usable(n));
 const squares = (n: number) => `${formatSquares(n)} ${n === 1 ? "square" : "squares"}`;
-
-/** How much of a square one cell is. FP 4.2.1. */
-const PER_CELL = CELL * CELL;
 
 function statusOf(component: Component, placed: number): Status {
   // A 0t item needs no squares; any it is given only mark where it is. FP 3.4.1.
@@ -94,21 +91,27 @@ export function check(manifest: Manifest, plan: FloorPlan): Report {
   let corridor = 0;
   let total = 0;
   for (const square of allSquares(plan)) {
-    if (!markers.has(baseKey(square.owner))) total += PER_CELL;
+    if (!markers.has(baseKey(square.owner))) total += square.area;
     if (square.owner === CORRIDOR) {
-      corridor += PER_CELL;
+      corridor += square.area;
       continue;
     }
     const key = baseKey(square.owner);
-    placed.set(key, (placed.get(key) ?? 0) + PER_CELL);
+    placed.set(key, (placed.get(key) ?? 0) + square.area);
     const hash = square.owner.indexOf("#");
     if (hash !== -1) {
       const n = Number(square.owner.slice(hash + 1));
       const counts = instances.get(key) ?? {};
-      counts[n] = (counts[n] ?? 0) + PER_CELL;
+      counts[n] = (counts[n] ?? 0) + square.area;
       instances.set(key, counts);
     }
   }
+
+  // Slivers along slanted walls are added up before what is left over is dropped. FP 4.2.4.
+  for (const [key, squares] of placed) placed.set(key, usable(squares));
+  for (const counts of instances.values()) for (const n of Object.keys(counts)) counts[Number(n)] = usable(counts[Number(n)]!);
+  corridor = usable(corridor);
+  total = usable(total);
 
   // Rooms drawn for each component, counted over every deck. FP 5.4.
   const roomsDrawn = new Map<string, number>();

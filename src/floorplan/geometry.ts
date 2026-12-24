@@ -3,20 +3,22 @@
  * functions of a deck's squares, shared by `check` and the drawing.
  */
 
-import type { Deck, Edge, Owner } from "./plan";
-import { CELL, cellKey, parseCell, toHalf } from "./plan";
+import type { Cell, Deck, Owner, SideName, Slant, Stretch } from "./plan";
+import { CELL, cellKey, keyOf, middleOfCell, otherHalf, parseCell, pieceOn, sidesOfCell, slantOf, squaresIn, toHalf } from "./plan";
 
 export interface Region {
   readonly owner: Owner;
-  readonly squares: readonly (readonly [number, number])[];
+  readonly squares: readonly Cell[];
 }
 
-const STEPS: readonly (readonly [number, number])[] = [
-  [CELL, 0],
-  [-CELL, 0],
-  [0, CELL],
-  [0, -CELL],
-];
+/** The way out over each side of a cell, and the side of the next cell it comes in by. */
+const OVER: Readonly<Record<SideName, readonly [number, number, SideName]>> = { n: [0, -CELL, "s"], s: [0, CELL, "n"], w: [-CELL, 0, "e"], e: [CELL, 0, "w"] };
+
+/** What is painted over half of a side of a cell. */
+function across(deck: Deck, x: number, y: number, side: SideName, part: 0 | 1): Cell | undefined {
+  const [dx, dy, into] = OVER[side];
+  return pieceOn(deck.cells, toHalf(x + dx), toHalf(y + dy), into, part);
+}
 
 /** Rooms already worked out. A deck is never changed, only replaced, so the deck itself is the key. */
 const found = new WeakMap<Deck, readonly Region[]>();
@@ -37,19 +39,19 @@ function findRegions(deck: Deck): Region[] {
   for (const [start, owner] of Object.entries(deck.cells)) {
     if (seen.has(start)) continue;
     seen.add(start);
-    const squares: [number, number][] = [];
-    const queue = [parseCell(start)];
+    const squares: Cell[] = [];
+    const queue: Cell[] = [parseCell(start)];
     while (queue.length > 0) {
       const square = queue.pop()!;
       squares.push(square);
-      for (const [dx, dy] of STEPS) {
-        const nx = toHalf(square[0] + dx);
-        const ny = toHalf(square[1] + dy);
-        const next = cellKey(nx, ny);
-        if (!seen.has(next) && deck.cells[next] === owner) {
-          seen.add(next);
-          queue.push([nx, ny]);
-        }
+      const [x, y, half] = square;
+      for (const [side, part] of sidesOfCell(half)) {
+        const next = across(deck, x, y, side, part);
+        if (next === undefined) continue;
+        const key = keyOf(next);
+        if (seen.has(key) || deck.cells[key] !== owner) continue;
+        seen.add(key);
+        queue.push(next);
       }
     }
     out.push({ owner, squares });
@@ -57,11 +59,13 @@ function findRegions(deck: Deck): Region[] {
   return out;
 }
 
-/** One side of one square, as the square and which side. */
+/** One side of one square, as the square and which side, or the slant across it. */
 export interface Side {
   readonly x: number;
   readonly y: number;
-  readonly side: "n" | "s" | "e" | "w";
+  readonly side: SideName | Slant;
+  /** Only half of the side, the left or upper or the other, where a wall two to one meets it in the middle. */
+  readonly part?: 0 | 1;
 }
 
 /**
@@ -72,31 +76,43 @@ export interface Side {
 export function walls(deck: Deck): Side[] {
   const out: Side[] = [];
   for (const [key, owner] of Object.entries(deck.cells)) {
-    const [x, y] = parseCell(key);
-    const north = deck.cells[cellKey(x, toHalf(y - CELL))];
-    const south = deck.cells[cellKey(x, toHalf(y + CELL))];
-    const west = deck.cells[cellKey(toHalf(x - CELL), y)];
-    const east = deck.cells[cellKey(toHalf(x + CELL), y)];
-    // A side shared with another occupied square is drawn once, by the square to the north or west of it.
-    if (north === undefined) out.push({ x, y, side: "n" });
-    if (west === undefined) out.push({ x, y, side: "w" });
-    if (south === undefined || south !== owner) out.push({ x, y, side: "s" });
-    if (east === undefined || east !== owner) out.push({ x, y, side: "e" });
+    const [x, y, half] = parseCell(key);
+    const sides = sidesOfCell(half);
+    for (let i = 0; i < sides.length; i++) {
+      const [side, part] = sides[i]!;
+      // A side shared with another occupied square is drawn once, by the square to the north or west of it.
+      const stands = (p: 0 | 1) => {
+        const next = across(deck, x, y, side, p);
+        return next === undefined || ((side === "s" || side === "e") && deck.cells[keyOf(next)] !== owner);
+      };
+      // Its two halves come one after the other, and are nearly always one wall or none.
+      const both = part === 0 && sides[i + 1]?.[0] === side;
+      const [first, second] = [stands(part), both && stands(1)];
+      if (both) i++;
+      if (first && second) out.push({ x, y, side });
+      else if (first) out.push({ x, y, side, part });
+      else if (second) out.push({ x, y, side, part: 1 });
+    }
+    // The slant is drawn once too, by the upper half where there are both.
+    if (half !== undefined && (half[0] === "n" || deck.cells[cellKey(x, y, otherHalf(half))] === undefined)) out.push({ x, y, side: slantOf(half) });
   }
   return out;
 }
 
-/** A side in the stored form edge fixtures use: the north or west side of some square. FP 7.1. */
-export function storedEdge(side: Side): { x: number; y: number; edge: Edge } {
+/** A side in the stored form edge fixtures use: the north or west side of some square, or the slant across it. FP 7.1. */
+export function storedEdge(side: Side): { x: number; y: number; edge: Stretch; part?: 0 | 1 } {
+  const part = side.part === undefined ? {} : { part: side.part };
   switch (side.side) {
     case "n":
-      return { x: side.x, y: side.y, edge: "n" };
+      return { x: side.x, y: side.y, edge: "n", ...part };
     case "w":
-      return { x: side.x, y: side.y, edge: "w" };
+      return { x: side.x, y: side.y, edge: "w", ...part };
     case "s":
-      return { x: side.x, y: toHalf(side.y + CELL), edge: "n" };
+      return { x: side.x, y: toHalf(side.y + CELL), edge: "n", ...part };
     case "e":
-      return { x: toHalf(side.x + CELL), y: side.y, edge: "w" };
+      return { x: toHalf(side.x + CELL), y: side.y, edge: "w", ...part };
+    default:
+      return { x: side.x, y: side.y, edge: side.side };
   }
 }
 
@@ -105,24 +121,32 @@ export function storedEdge(side: Side): { x: number; y: number; edge: Edge } {
  * so an L-shaped room is not labelled in the gap between its arms.
  */
 export function labelSquare(region: Region): readonly [number, number] {
-  let sx = 0;
-  let sy = 0;
-  for (const [x, y] of region.squares) {
-    sx += x;
-    sy += y;
-  }
-  const cx = sx / region.squares.length;
-  const cy = sy / region.squares.length;
+  const [cx, cy] = middleOf(region);
   let best = region.squares[0]!;
   let bestDistance = Infinity;
   for (const square of region.squares) {
-    const d = (square[0] - cx) ** 2 + (square[1] - cy) ** 2;
+    const [x, y] = middleOfCell(square);
+    // Half a cell has no room for a label, so it only goes there when there is nothing else.
+    const d = (x - cx) ** 2 + (y - cy) ** 2 + (square[2] === undefined ? 0 : 1e6);
     if (d < bestDistance) {
       best = square;
       bestDistance = d;
     }
   }
-  return best;
+  return [best[0], best[1]];
+}
+
+/** The middle of a room's floor. */
+export function middleOf(region: Pick<Region, "squares">): readonly [number, number] {
+  const total = squaresIn(region.squares);
+  let [sx, sy] = [0, 0];
+  for (const cell of region.squares) {
+    const [x, y] = middleOfCell(cell);
+    const share = squaresIn([cell]) / total;
+    sx += x * share;
+    sy += y * share;
+  }
+  return [sx, sy];
 }
 
 /**
@@ -132,15 +156,9 @@ export function labelSquare(region: Region): readonly [number, number] {
  * cell nearest it instead. FP 8.3.
  */
 export function labelPoint(region: Region): readonly [number, number] {
-  let sx = 0;
-  let sy = 0;
-  for (const [x, y] of region.squares) {
-    sx += x + CELL / 2;
-    sy += y + CELL / 2;
-  }
-  const px = toHalf(sx / region.squares.length);
-  const py = toHalf(sy / region.squares.length);
-  const inside = new Set(region.squares.map(([x, y]) => cellKey(x, y)));
+  // Rounded first, so a middle a hair off a half square goes the way it always did.
+  const [px, py] = middleOf(region).map((v) => toHalf(Math.round(v * 1e6) / 1e6)) as [number, number];
+  const inside = new Set(region.squares.map(keyOf));
   // The point is a corner of four cells; it is in the room if any of them is.
   const corners = [
     [px - CELL, py - CELL],

@@ -3,6 +3,16 @@
 The version in [package.json](package.json) is the one number that reaches a
 user. Dates are the day the release was tagged.
 
+## Unreleased
+
+Slanted walls and rooms on the Floor plan screen, at 45 degrees and at two to one.
+
+- **Cut takes a corner off a room, or trims a whole side of the ship.** Drag a line, at 45 degrees or two squares to one, and what is outside it comes off, through as many rooms as the line runs past. The piece goes to the room next to it, or to whichever you choose.
+- **Slant draws rooms and corridors on a slope**, at 45 degrees, shallow or steep. It sits beside Boxes. Drag corner to corner for a room, or along a slope for a corridor.
+- **Straighten turns a stepped edge into a straight one.** It is in the Deck menu for the outside of the ship, and over a selected room for that room.
+- **Doors, iris valves, openings and walls go in slanted walls**, as wide as you drag them.
+- **Everything else follows.** Slanted rooms turn, flip, copy, mirror, print and export, and the 3D decks and the hull are built round them. Slivers along a slanted wall are added up with the rest of the room, and less than a quarter of a square left over is not counted.
+
 ## 2.6.2 — 2026-12-23
 
 Two example ships updated.

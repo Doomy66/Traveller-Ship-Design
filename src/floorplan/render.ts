@@ -10,8 +10,8 @@
 import type { Bounds, Region } from "./geometry";
 import { labelPoint, regions, storedEdge, walls } from "./geometry";
 import type { Component, ComponentGroup } from "./manifest";
-import type { Deck, EdgeFixture, FloorPlan, Owner, PlacedTile, SquareFixture } from "./plan";
-import { baseKey, CELL, CORRIDOR, edgesOf, instanceOf, openings, parseCell, tileFootprint } from "./plan";
+import type { Cell, Deck, EdgeFixture, FloorPlan, Half, Owner, PlacedTile, SquareFixture, Stretch } from "./plan";
+import { baseKey, CELL, cornersOf, CORRIDOR, edgeEnds, edgesOf, instanceOf, isSlanted, openings, parseCell, slantEnds, squaresIn, tileFootprint } from "./plan";
 import { accessCells, joinsDecks } from "./check";
 import { ACCESS_SYMBOLS, PIXELS_PER_SQUARE, footprint, symbolById } from "./symbols";
 
@@ -192,14 +192,18 @@ export function gridMarkup(area: Bounds, palette: Palette): string {
  * single shape, the cells fill without the faint seams a browser leaves
  * between separate rectangles that only touch.
  */
-export function cellsPath(cells: readonly (readonly [number, number])[]): string {
+export function cellsPath(cells: readonly Cell[]): string {
   const rows = new Map<number, number[]>();
-  for (const [x, y] of cells) {
+  const parts: string[] = [];
+  for (const [x, y, half] of cells) {
+    if (half !== undefined) {
+      parts.push(partPath([x, y, half]));
+      continue;
+    }
     const row = rows.get(y) ?? [];
     row.push(x);
     rows.set(y, row);
   }
-  const parts: string[] = [];
   for (const [y, xs] of rows) {
     xs.sort((a, b) => a - b);
     let start = xs[0]!;
@@ -217,6 +221,9 @@ export function cellsPath(cells: readonly (readonly [number, number])[]): string
   }
   return parts.join("");
 }
+
+/** Part of a cell, clockwise as whole ones are, so a room is one shape without seams. */
+const partPath = (cell: readonly [number, number, Half]): string => `M${cornersOf(cell).map(([x, y]) => `${n(x)} ${n(y)}`).join("L")}Z`;
 
 let clipCount = 0;
 
@@ -245,7 +252,7 @@ export function roomGridMarkup(deck: Deck, palette: Palette): string {
 
 /** The floor of every cell, coloured by what it is, one shape to a colour. */
 export function floorsMarkup(deck: Deck, look: (owner: Owner) => OwnerLook, palette: Palette): string {
-  const byFloor = new Map<Floor, [number, number][]>();
+  const byFloor = new Map<Floor, Cell[]>();
   for (const [key, owner] of Object.entries(deck.cells)) {
     const floor = look(owner).floor;
     const cells = byFloor.get(floor) ?? [];
@@ -269,27 +276,40 @@ export function wallsMarkup(
   tiled: ReadonlySet<string> = new Set(),
   open: ReadonlySet<string> = new Set(),
 ): string {
-  const d = walls(deck)
+  const sides = walls(deck)
     .filter(({ x, y }) => !tiled.has(`${x},${y}`))
     // An opening leaves its stretch of wall out altogether. FP 7.1.4.
     .filter((side) => {
       const e = storedEdge(side);
       return !open.has(`${e.x},${e.y},${e.edge}`);
     })
-    .map(({ x, y, side }) => {
-      switch (side) {
-        case "n":
-          return `M${x} ${y}h${CELL}`;
-        case "s":
-          return `M${x} ${n(y + CELL)}h${CELL}`;
-        case "w":
-          return `M${x} ${y}v${CELL}`;
-        case "e":
-          return `M${n(x + CELL)} ${y}v${CELL}`;
-      }
-    })
-    .join("");
-  return d === "" ? "" : `<path d="${d}" stroke="${palette.wall}" stroke-width="${width}" stroke-linecap="square" fill="none"${extra}/>`;
+    .map(storedEdge);
+  return linesMarkup(sides, `stroke="${palette.wall}" stroke-width="${width}" fill="none"${extra}`);
+}
+
+/** A half-square stretch of wall, or half of one where a slope meets it in the middle. */
+interface Line {
+  readonly x: number;
+  readonly y: number;
+  readonly edge: Stretch;
+  readonly part?: 0 | 1;
+}
+
+/** Stretches of wall, slanted ones with round ends, so they meet the others without a point standing out. */
+export function linesMarkup(edges: readonly Line[], look: string, name = ""): string {
+  const path = (list: readonly Line[], cap: string) => (list.length === 0 ? "" : `<path${name === "" ? "" : ` class="${name}"`} d="${list.map(edgePath).join("")}" stroke-linecap="${cap}" ${look}/>`);
+  const level = (e: Line) => e.edge === "n" || e.edge === "w";
+  return path(edges.filter(level), "square") + path(edges.filter((e) => !level(e)), "round");
+}
+
+/** One half-square stretch of wall. */
+export function edgePath({ x, y, edge, part }: Line): string {
+  if (edge !== "n" && edge !== "w") {
+    const [a, b] = slantEnds(x, y, edge);
+    return `M${n(a[0])} ${n(a[1])}l${n(b[0] - a[0])} ${n(b[1] - a[1])}`;
+  }
+  const [on, long] = part === undefined ? [0, CELL] : [(part * CELL) / 2, CELL / 2];
+  return edge === "n" ? `M${n(x + on)} ${n(y)}h${long}` : `M${n(x)} ${n(y + on)}v${long}`;
 }
 
 /** How wide a letter is and how far apart two lines are, for the size of the type. */
@@ -308,7 +328,8 @@ function twoLines(label: string): [string, string] | undefined {
 
 /** How far a room runs each way through its label, so an L is measured along the arm the label is in. */
 function spanAt(region: Region, x: number, y: number): { readonly wide: number; readonly high: number } {
-  const inside = new Set(region.squares.map(([cx, cy]) => `${cx},${cy}`));
+  // Half a cell has no room for a letter.
+  const inside = new Set(region.squares.filter((c) => c[2] === undefined).map(([cx, cy]) => `${cx},${cy}`));
   // The label may sit on a corner between cells; the best of the rows and columns that meet there.
   const run = (across: boolean): number => {
     let best = 0;
@@ -344,7 +365,7 @@ export function labelsMarkup(
   for (const region of regions(deck)) {
     const label = look(region.owner).label;
     // A number fits in a single square; a name needs two. A cell is a quarter of a square.
-    const squares = region.squares.length * CELL * CELL;
+    const squares = squaresIn(region.squares);
     if (label === "" || squares < 0.75 || (squares < 2 && label.length > 2)) continue;
     const [x, y] = labelPoint(region);
     const { wide, high } = spanAt(region, x, y);
@@ -381,8 +402,15 @@ export function labelsMarkup(
  * when it is wider than a square, and an iris valve is the bowtie the
  * geomorph tiles draw for one. FP 7.6.
  */
-function edgeMarkup(fixture: EdgeFixture, palette: Palette): string {
+function edgeMarkup(fixture: EdgeFixture, palette: Palette, single = (fixture.length ?? 1) === 1): string {
   const length = fixture.length ?? 1;
+  if (isSlanted(fixture.edge)) {
+    // Drawn level, as long as it really is, and turned to lie along its wall.
+    const [a, b] = edgeEnds(fixture);
+    const [w, h] = [b[0] - a[0], b[1] - a[1]];
+    const level = edgeMarkup({ ...fixture, x: 0, y: 0, edge: "n", length: Math.hypot(w, h) }, palette, length <= 1);
+    return level === "" ? "" : `<g transform="translate(${n(a[0])} ${n(a[1])}) rotate(${n((Math.atan2(h, w) * 180) / Math.PI)})">${level}</g>`;
+  }
   // An opening is the wall left out, which wallsMarkup does. On screen a
   // faint dotted line shows where it is, so it can be found and moved.
   // A wall put in is drawn by fixturesMarkup, before everything else. FP 7.1.5.
@@ -405,7 +433,7 @@ function edgeMarkup(fixture: EdgeFixture, palette: Palette): string {
   if (fixture.kind === "door") {
     const mid = (a0 + a1) / 2;
     const leaves =
-      length === 1
+      single
         ? `M${at(a0, 0)}L${at(a1, 0)}`
         : `M${at(a0, 0)}L${at(mid - 0.04, 0)}M${at(mid + 0.04, 0)}L${at(a1, 0)}`;
     return `<g class="fp-door">${gap}${jambs}<path d="${leaves}" stroke="${palette.fixture}" stroke-width="0.07"/></g>`;
@@ -487,14 +515,13 @@ export function fixturesMarkup(plan: FloorPlan, deck: number, palette: Palette, 
   const out: string[] = [];
   for (const fixture of plan.fixtures) {
     if (fixture.deck !== deck || !("edge" in fixture) || fixture.kind !== "wall") continue;
-    const d = edgesOf(fixture)
+    const left = edgesOf(fixture)
       .filter((key) => !open.has(key))
       .map((key) => {
         const [x, y, edge] = key.split(",");
-        return edge === "n" ? `M${x} ${y}h${CELL}` : `M${x} ${y}v${CELL}`;
-      })
-      .join("");
-    if (d !== "") out.push(`<path class="fp-wall" d="${d}" stroke="${palette.wall}" stroke-width="0.1" stroke-linecap="square" fill="none"/>`);
+        return { x: Number(x), y: Number(y), edge: edge as Stretch };
+      });
+    out.push(linesMarkup(left, `stroke="${palette.wall}" stroke-width="0.1" fill="none"`, "fp-wall"));
   }
   for (const fixture of plan.fixtures) {
     if (fixture.deck !== deck) continue;

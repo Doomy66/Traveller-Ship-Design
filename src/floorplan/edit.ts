@@ -6,26 +6,34 @@
 
 import type { Region } from "./geometry";
 import { regions } from "./geometry";
-import type { EdgeFixture, Fixture, FloorPlan, Group, Owner, PlacedTile, Rotation, SquareFixture } from "./plan";
+import type { Cell, Corner, Edge, EdgeFixture, Fixture, FloorPlan, Group, Half, Owner, PlacedTile, Rotation, SquareFixture } from "./plan";
 import {
   baseKey,
   CELL,
   cellKey,
   CORRIDOR,
+  edgeSize,
   edgesOf,
+  sidesOfCell,
+  SLANTS,
+  slantOf,
   instanceOf,
   instanceOwner,
+  isClear,
   isOverlayTile,
+  keyOf,
+  lay,
+  lift,
   paint,
   parseCell,
+  pieceAt,
   placeFixture,
+  shifted,
   squaresUnder,
   tileFootprint,
   toHalf,
 } from "./plan";
 import { ACCESS_SYMBOLS, footprint, symbolById } from "./symbols";
-
-type Cell = readonly [number, number];
 
 /** Squares a lift, stairs or library piece covers as it is turned, wide and high. */
 export function pieceSize(f: Pick<SquareFixture, "kind" | "symbol" | "rotation">): readonly [number, number] {
@@ -33,11 +41,25 @@ export function pieceSize(f: Pick<SquareFixture, "kind" | "symbol" | "rotation">
   return symbol === undefined ? [1, 1] : footprint(symbol, f.rotation);
 }
 
-/** The room a cell is in, if anything is painted there. */
+/** The room a point is in, if anything is painted there. */
 export function regionAt(plan: FloorPlan, deck: number, x: number, y: number): Region | undefined {
   const d = plan.decks[deck];
-  if (d?.cells[cellKey(x, y)] === undefined) return undefined;
-  return regions(d).find((r) => r.squares.some(([a, b]) => a === x && b === y));
+  const piece = d === undefined ? undefined : pieceAt(d.cells, x, y);
+  if (d === undefined || piece === undefined) return undefined;
+  const key = keyOf(piece);
+  return regions(d).find((r) => r.squares.some((c) => keyOf(c) === key));
+}
+
+/** Every stretch of wall there could be round cells or between them, in the form `edgesOf` gives. */
+export function edgesRound(cells: readonly Cell[]): Set<string> {
+  const out = new Set<string>();
+  for (const [x, y, half] of cells) {
+    for (const [side] of sidesOfCell(half)) {
+      out.add(side === "n" ? `${x},${y},n` : side === "s" ? `${x},${toHalf(y + CELL)},n` : side === "w" ? `${x},${y},w` : `${toHalf(x + CELL)},${y},w`);
+    }
+    for (const slant of half === undefined ? SLANTS : [slantOf(half)]) out.add(`${x},${y},${slant}`);
+  }
+  return out;
 }
 
 /**
@@ -48,29 +70,24 @@ export function regionAt(plan: FloorPlan, deck: number, x: number, y: number): R
  */
 export function roomGroup(plan: FloorPlan, deck: number, region: Region): Group {
   if (region.owner === CORRIDOR) return { squares: region.squares, fixtures: [], tiles: [] };
-  const inside = new Set(region.squares.map(([x, y]) => cellKey(x, y)));
-  const has = (x: number, y: number) => inside.has(cellKey(toHalf(x), toHalf(y)));
+  const inside = Object.fromEntries(region.squares.map((c) => [keyOf(c), region.owner]));
+  const has = (x: number, y: number) => pieceAt(inside, x, y) !== undefined;
+  const edges = edgesRound(region.squares);
   const fixtures: number[] = [];
   for (const [i, f] of plan.fixtures.entries()) {
     if (f.deck !== deck) continue;
     if ("edge" in f) {
-      const touches = edgesOf(f).every((e) => {
-        const [x, y, edge] = e.split(",");
-        const [ex, ey] = [Number(x), Number(y)];
-        return has(ex, ey) || (edge === "n" ? has(ex, ey - CELL) : has(ex - CELL, ey));
-      });
-      if (touches) fixtures.push(i);
+      if (edgesOf(f).every((e) => edges.has(e))) fixtures.push(i);
       continue;
     }
     const [w, h] = pieceSize(f);
-    const [mx, my] = [f.x + w / 2, f.y + h / 2];
-    if (has(Math.floor(mx / CELL) * CELL, Math.floor(my / CELL) * CELL)) fixtures.push(i);
+    if (has(f.x + w / 2, f.y + h / 2)) fixtures.push(i);
   }
   const tiles: number[] = [];
   for (const [i, t] of plan.tiles.entries()) {
     if (t.deck !== deck) continue;
     const [w, h] = tileFootprint(t);
-    if (squaresUnder(t.x, t.y, w, h).every(([x, y]) => has(x, y))) tiles.push(i);
+    if (squaresUnder(t.x, t.y, w, h).every(([x, y]) => inside[cellKey(x, y)] !== undefined)) tiles.push(i);
   }
   return { squares: region.squares, fixtures, tiles };
 }
@@ -87,7 +104,7 @@ export function groupBox(plan: FloorPlan, group: Group): { x: number; y: number;
     for (const i of group.fixtures) {
       const f = plan.fixtures[i];
       if (f === undefined) continue;
-      if ("edge" in f) take(f.x, f.y, f.edge === "n" ? (f.length ?? 1) : 0, f.edge === "w" ? (f.length ?? 1) : 0);
+      if ("edge" in f) take(f.x, f.y, ...edgeSize(f));
       else take(f.x, f.y, ...pieceSize(f));
     }
     for (const i of group.tiles) {
@@ -107,15 +124,40 @@ interface Change {
   readonly rotation: (r: Rotation) => Rotation;
   readonly mirrors: boolean;
   readonly turnsEdges: boolean;
+  /** Where each corner of a cell goes, which says which part a part is afterwards. */
+  readonly corner: Readonly<Record<Corner, Corner>>;
+}
+
+const TURNED: Change["corner"] = { nw: "ne", ne: "se", se: "sw", sw: "nw" };
+const LEFT_RIGHT: Change["corner"] = { nw: "ne", ne: "nw", sw: "se", se: "sw" };
+const TOP_BOTTOM: Change["corner"] = { nw: "sw", sw: "nw", ne: "se", se: "ne" };
+
+/** A cell or half of one after a change. */
+function changedCell([x, y, half]: Cell, how: Change): Cell {
+  const at = shifted(how.at(x, y, CELL, CELL), 0, 0);
+  return half === undefined ? at : [at[0], at[1], changedHalf(half, how.corner, how.turnsEdges)];
+}
+
+/** What lay flat stands tall after a quarter turn, and the other way about. */
+const ONTO_END: Readonly<Record<string, string>> = { f: "t", t: "f", F: "T", T: "F" };
+function changedHalf(half: Half, corners: Change["corner"], turns: boolean): Half {
+  const lie = half.slice(2);
+  return `${corners[half.slice(0, 2) as Corner]}${turns ? (ONTO_END[lie] ?? "") : lie}` as Half;
+}
+
+/** The line an edge fixture is on after a change: a slant leans the other way after a quarter turn and after a mirror alike. */
+function changedEdge(edge: Edge, turns: boolean): Edge {
+  if (edge === "n" || edge === "w") return turns ? (edge === "n" ? "w" : "n") : edge;
+  const lie = edge.slice(1);
+  return `${edge[0] === "d" ? "u" : "d"}${turns ? (ONTO_END[lie] ?? "") : lie}` as Edge;
 }
 
 const wrap = (r: number) => ((((r % 360) + 360) % 360) as Rotation);
 
 function changed(f: Fixture, how: Change): Fixture {
   if ("edge" in f) {
-    const length = f.length ?? 1;
-    const [x, y] = how.at(f.x, f.y, f.edge === "n" ? length : 0, f.edge === "w" ? length : 0);
-    const edge = how.turnsEdges ? (f.edge === "n" ? "w" : "n") : f.edge;
+    const [x, y] = how.at(f.x, f.y, ...edgeSize(f));
+    const edge = changedEdge(f.edge, how.turnsEdges);
     return { ...f, x: toHalf(x), y: toHalf(y), edge } satisfies EdgeFixture;
   }
   const [w, h] = pieceSize(f);
@@ -146,20 +188,18 @@ export function turnGroup(plan: FloorPlan, deck: number, group: Group, how: "tur
   const [sx, sy] = [towardsZero((w - h) / 2), towardsZero((h - w) / 2)];
   const change: Change =
     how === "turn"
-      ? { at: (x, y, _, ph) => [bx + sx + h - (y - by) - ph, by + sy + (x - bx)], rotation: (r) => wrap(r + 90), mirrors: false, turnsEdges: true }
-      : { at: (x, y, pw) => [bx + w - (x - bx) - pw, y], rotation: (r) => wrap(-r), mirrors: true, turnsEdges: false };
+      ? { at: (x, y, _, ph) => [bx + sx + h - (y - by) - ph, by + sy + (x - bx)], rotation: (r) => wrap(r + 90), mirrors: false, turnsEdges: true, corner: TURNED }
+      : { at: (x, y, pw) => [bx + w - (x - bx) - pw, y], rotation: (r) => wrap(-r), mirrors: true, turnsEdges: false, corner: LEFT_RIGHT };
   const cells: Record<string, Owner> = { ...target.cells };
   const moving: [Cell, Owner][] = [];
   const squares: Cell[] = [];
-  for (const [x, y] of group.squares) {
-    const [nx, ny] = change.at(x, y, CELL, CELL);
-    const to = [toHalf(nx), toHalf(ny)] as const;
+  for (const cell of group.squares) {
+    const to = changedCell(cell, change);
     squares.push(to);
-    const owner = cells[cellKey(x, y)];
+    const owner = lift(cells, cell);
     if (owner !== undefined) moving.push([to, owner]);
-    delete cells[cellKey(x, y)];
   }
-  for (const [[x, y], owner] of moving) cells[cellKey(x, y)] = owner;
+  for (const [cell, owner] of moving) lay(cells, cell, owner);
   const fixtures = new Set(group.fixtures);
   const tiles = new Set(group.tiles);
   return {
@@ -179,7 +219,7 @@ export function turnGroup(plan: FloorPlan, deck: number, group: Group, how: "tur
 export interface Clip {
   readonly w: number;
   readonly h: number;
-  readonly cells: readonly (readonly [number, number, Owner])[];
+  readonly cells: readonly { readonly cell: Cell; readonly owner: Owner }[];
   readonly fixtures: readonly Fixture[];
   readonly tiles: readonly PlacedTile[];
 }
@@ -192,9 +232,9 @@ export function copyGroup(plan: FloorPlan, deck: number, group: Group): Clip | u
   return {
     w: box.w,
     h: box.h,
-    cells: group.squares.flatMap(([x, y]) => {
-      const owner = cells[cellKey(x, y)];
-      return owner === undefined ? [] : [[toHalf(x - box.x), toHalf(y - box.y), owner] as const];
+    cells: group.squares.flatMap((cell) => {
+      const owner = cells[keyOf(cell)];
+      return owner === undefined ? [] : [{ cell: shifted(cell, -box.x, -box.y), owner }];
     }),
     fixtures: group.fixtures.flatMap((i) => (plan.fixtures[i] === undefined ? [] : [off(plan.fixtures[i])])),
     tiles: group.tiles.flatMap((i) => (plan.tiles[i] === undefined ? [] : [off(plan.tiles[i])])),
@@ -238,9 +278,9 @@ export function pasteClip(plan: FloorPlan, deck: number, clip: Clip, x: number, 
   if (target === undefined) return { plan, group: { squares: [], fixtures: [], tiles: [] } };
   const cells: Record<string, Owner> = { ...target.cells };
   const squares: Cell[] = [];
-  for (const [cx, cy, owner] of clip.cells) {
-    const at = [toHalf(x + cx), toHalf(y + cy)] as const;
-    cells[cellKey(...at)] = ownerFor(owner);
+  for (const { cell, owner } of clip.cells) {
+    const at = shifted(cell, x, y);
+    lay(cells, at, ownerFor(owner));
     squares.push(at);
   }
   let next: FloorPlan = { ...plan, decks: plan.decks.map((d, i) => (i === deck ? { ...d, cells } : d)) };
@@ -263,7 +303,7 @@ export function besides(plan: FloorPlan, deck: number, clip: Clip, x: number, y:
   const taken = new Set(Object.keys(plan.decks[deck]?.cells ?? {}));
   for (const t of plan.tiles) if (t.deck === deck && !isOverlayTile(t)) for (const [a, b] of squaresUnder(t.x, t.y, ...tileFootprint(t))) taken.add(cellKey(a, b));
   if (clip.cells.length === 0) return [x + 1, y + 1];
-  const fits = (dx: number, dy: number) => clip.cells.every(([cx, cy]) => !taken.has(cellKey(toHalf(x + dx + cx), toHalf(y + dy + cy))));
+  const fits = (dx: number, dy: number) => clip.cells.every(({ cell }) => isClear(taken, shifted(cell, x + dx, y + dy)));
   const [w, h] = [Math.max(1, Math.ceil(clip.w)), Math.max(1, Math.ceil(clip.h))];
   for (let k = 0; k <= 40; k++) for (const [dx, dy] of [[k * w, 0], [0, k * h], [-k * w, 0], [0, -k * h]] as const) if (fits(dx, dy)) return [x + dx, y + dy];
   return [x + 1, y + 1];
@@ -293,8 +333,7 @@ export function middleLine(plan: FloorPlan, across: "x" | "y"): MiddleLine | und
     for (const line of k === 0 ? [middle] : [middle - k * CELL, middle + k * CELL]) {
       let alike = 0;
       for (const { deck, c } of cells) {
-        const other = toHalf(2 * line - c[at] - CELL);
-        if (plan.decks[deck]!.cells[at === 0 ? cellKey(other, c[1]) : cellKey(c[0], other)] !== undefined) alike++;
+        if (plan.decks[deck]!.cells[keyOf(mirrorCell(c, { across, at: line }))] !== undefined) alike++;
       }
       if (alike > best.alike) best = { at: line, alike };
     }
@@ -303,8 +342,9 @@ export function middleLine(plan: FloorPlan, across: "x" | "y"): MiddleLine | und
 }
 
 /** A cell on the other side of the line. */
-export function mirrorCell([x, y]: Cell, line: MiddleLine): [number, number] {
-  return line.across === "x" ? [toHalf(2 * line.at - x - CELL), y] : [x, toHalf(2 * line.at - y - CELL)];
+export function mirrorCell([x, y, half]: Cell, line: MiddleLine): Cell {
+  const [nx, ny] = line.across === "x" ? [toHalf(2 * line.at - x - CELL), y] : [x, toHalf(2 * line.at - y - CELL)];
+  return half === undefined ? [nx, ny] : [nx, ny, changedHalf(half, line.across === "x" ? LEFT_RIGHT : TOP_BOTTOM, false)];
 }
 
 const acrossLine = (line: MiddleLine): Change => ({
@@ -312,6 +352,7 @@ const acrossLine = (line: MiddleLine): Change => ({
   rotation: (r) => wrap(line.across === "x" ? -r : 180 - r),
   mirrors: true,
   turnsEdges: false,
+  corner: line.across === "x" ? LEFT_RIGHT : TOP_BOTTOM,
 });
 
 /** A door, a lift or a piece on the other side of the line, facing the other way. */
@@ -327,14 +368,14 @@ export const mirrorTile = (t: PlacedTile, line: MiddleLine): PlacedTile => chang
 export function paintBoth(plan: FloorPlan, deck: number, cells: readonly Cell[], owner: Owner | undefined, line: MiddleLine, rooms: (key: string) => number): FloorPlan {
   const across = cells.map((c) => mirrorCell(c, line));
   const here = plan.decks[deck]?.cells ?? {};
-  const own = new Set(cells.map(([x, y]) => cellKey(x, y)));
+  const own = new Set(cells.map(keyOf));
   for (const [key, o] of Object.entries(here)) if (o === owner) own.add(key);
   const span = [...own].map((key) => parseCell(key)[line.across === "x" ? 0 : 1]);
   const oneSide = span.every((v) => v + CELL <= line.at) || span.every((v) => v >= line.at);
   let other = owner;
   if (owner !== undefined && instanceOf(owner) !== undefined && oneSide) {
     const base = baseKey(owner);
-    const there = [...own].map((key) => here[cellKey(...mirrorCell(parseCell(key), line))]).find((o) => o !== undefined && o !== owner && instanceOf(o) !== undefined && baseKey(o) === base);
+    const there = [...own].map((key) => here[keyOf(mirrorCell(parseCell(key), line))]).find((o) => o !== undefined && o !== owner && instanceOf(o) !== undefined && baseKey(o) === base);
     if (there !== undefined) other = there;
     else {
       const drawn = new Set<Owner>(plan.decks.flatMap((d) => Object.values(d.cells)));

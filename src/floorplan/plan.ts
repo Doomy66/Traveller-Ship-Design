@@ -31,8 +31,129 @@ export const toHalf = (v: number): number => Math.round(v / CELL) * CELL;
 /** A position put on the half square at or before it, which is the cell it falls in. */
 export const cellOf = (v: number): number => Math.floor(v / CELL) * CELL;
 
-/** Which edge of a square a door or iris valve sits on. Only north and west are stored; FP 7.1. */
-export type Edge = "n" | "w";
+/** A corner of a cell. */
+export type Corner = "nw" | "ne" | "sw" | "se";
+
+/**
+ * A part of a cell that a slanted wall cuts in two, by the corner it fills.
+ * Cut corner to corner it is a half, "nw". Cut from a corner to the middle of
+ * a side, two along to one across, it is the small part, "nwf" when it lies
+ * flat, longer along the page than down it, and "nwt" when it stands tall, or
+ * the large part left by the small one in the opposite corner, "nwF" or "nwT".
+ * FP 4.2.3.
+ */
+export type Half = Corner | `${Corner}${"f" | "t" | "F" | "T"}`;
+
+/** A cell by its top left corner, or part of one. */
+export type Cell = readonly [number, number, Half?];
+
+/** The side of a cell. */
+export type SideName = "n" | "s" | "e" | "w";
+
+/**
+ * The line a door or iris valve sits on: the north or west edge of a square
+ * (only those two are stored, FP 7.1), or a slanted wall. "d" runs down to the
+ * right and "u" up to the right, at 45 degrees by themselves, and two to one
+ * with "f", flat, two along for one down, or "t", tall, two down for one along.
+ */
+export type Slope = "d" | "u" | "df" | "uf" | "dt" | "ut";
+export type Edge = "n" | "w" | Slope;
+export const SLOPES: readonly Slope[] = ["d", "u", "df", "uf", "dt", "ut"];
+export const isSlanted = (edge: Edge): edge is Slope => edge !== "n" && edge !== "w";
+
+/** One cell's worth of a slanted wall. Two to one, it takes two cells to come back to a corner: the first, from the left or the top, and the second. */
+export type Slant = "d" | "u" | `${"d" | "u"}${"f" | "t"}${1 | 2}`;
+/** One cell's worth of any wall. */
+export type Stretch = "n" | "w" | Slant;
+
+type Spot = readonly [number, number];
+/** Where a slant crosses its cell, left to right, and the part above it and the part below. */
+const CUTS: Readonly<Record<Slant, { readonly from: Spot; readonly to: Spot; readonly above: Half; readonly below: Half }>> = {
+  d: { from: [0, 0], to: [1, 1], above: "ne", below: "sw" },
+  u: { from: [0, 1], to: [1, 0], above: "nw", below: "se" },
+  df1: { from: [0, 0], to: [1, 0.5], above: "nef", below: "swF" },
+  df2: { from: [0, 0.5], to: [1, 1], above: "neF", below: "swf" },
+  uf1: { from: [0, 1], to: [1, 0.5], above: "nwF", below: "sef" },
+  uf2: { from: [0, 0.5], to: [1, 0], above: "nwf", below: "seF" },
+  dt1: { from: [0, 0], to: [0.5, 1], above: "neT", below: "swt" },
+  dt2: { from: [0.5, 0], to: [1, 1], above: "net", below: "swT" },
+  ut1: { from: [0.5, 1], to: [1, 0], above: "nwT", below: "set" },
+  ut2: { from: [0, 1], to: [0.5, 0], above: "nwt", below: "seT" },
+};
+export const SLANTS = Object.keys(CUTS) as Slant[];
+export const slopeOf = (slant: Slant): Slope => (slant.length === 3 ? slant.slice(0, 2) : slant) as Slope;
+
+/** Where a slant crosses a cell, on the page, left end first. */
+export function slantEnds(x: number, y: number, slant: Slant): readonly [Spot, Spot] {
+  const { from, to } = CUTS[slant];
+  return [[x + from[0] * CELL, y + from[1] * CELL], [x + to[0] * CELL, y + to[1] * CELL]];
+}
+/** The parts above and below a slant. */
+export const partsOf = (slant: Slant): readonly [Half, Half] => [CUTS[slant].above, CUTS[slant].below];
+
+interface PartShape {
+  /** Its corners in its cell, clockwise on the page. */
+  readonly corners: readonly Spot[];
+  readonly other: Half;
+  readonly slant: Slant;
+  /** How much of the cell it is. */
+  readonly share: number;
+  readonly middle: Spot;
+  /** Which half of which sides it has: the first is the left or the upper. */
+  readonly sides: readonly (readonly [SideName, 0 | 1])[];
+}
+
+/** Every part there is, worked out from the cuts. */
+const PARTS: Readonly<Record<Half, PartShape>> = (() => {
+  const square: readonly Spot[] = [[0, 0], [1, 0], [1, 1], [0, 1]];
+  const out: Partial<Record<Half, PartShape>> = {};
+  for (const slant of SLANTS) {
+    const { from, to, above, below } = CUTS[slant];
+    /** Over nothing above the line, and under it below. */
+    const under = ([x, y]: Spot) => (to[0] - from[0]) * (y - from[1]) - (to[1] - from[1]) * (x - from[0]);
+    for (const [half, sign, other] of [[above, -1, below], [below, 1, above]] as const) {
+      const on = (p: Spot) => under(p) * sign > 1e-9;
+      // The cut's ends come in the round of the cell's own corners.
+      const round = [...square, ...[from, to].filter((p) => !square.some((c) => c[0] === p[0] && c[1] === p[1]))]
+        .filter((p) => on(p) || Math.abs(under(p)) < 1e-9);
+      const centre = [0, 1].map((k) => round.reduce((sum, p) => sum + p[k]!, 0) / round.length) as [number, number];
+      const corners = round.sort((a, b) => Math.atan2(a[1] - centre[1], a[0] - centre[0]) - Math.atan2(b[1] - centre[1], b[0] - centre[0]));
+      let [twice, mx, my] = [0, 0, 0];
+      corners.forEach(([ax, ay], i) => {
+        const [bx, by] = corners[(i + 1) % corners.length]!;
+        const cross = ax * by - bx * ay;
+        twice += cross;
+        mx += (ax + bx) * cross;
+        my += (ay + by) * cross;
+      });
+      const sides = (["n", "s", "e", "w"] as const).flatMap((side) =>
+        ([0, 1] as const).filter((part) => {
+          const along = part / 2 + 0.25;
+          return on(side === "n" ? [along, 0] : side === "s" ? [along, 1] : side === "w" ? [0, along] : [1, along]);
+        }).map((part) => [side, part] as const),
+      );
+      out[half] = { corners, other, slant, share: twice / 2, middle: [mx / (3 * twice), my / (3 * twice)], sides };
+    }
+  }
+  return out as Record<Half, PartShape>;
+})();
+export const HALVES = Object.keys(PARTS) as Half[];
+
+/** The other part of the same cell. */
+export const otherHalf = (half: Half): Half => PARTS[half].other;
+/** The slant that cuts a cell into this part and another. */
+export const slantOf = (half: Half): Slant => PARTS[half].slant;
+/** The corners of part of a cell on the page, clockwise. */
+export const cornersOf = ([x, y, half]: readonly [number, number, Half]): Spot[] => PARTS[half].corners.map(([a, b]) => [x + a * CELL, y + b * CELL]);
+
+const WHOLE_SIDES = (["n", "w", "s", "e"] as const).flatMap((side) => [[side, 0], [side, 1]] as const);
+/** The half-sides a cell or part of one has. */
+export const sidesOfCell = (half: Half | undefined): readonly (readonly [SideName, 0 | 1])[] => (half === undefined ? WHOLE_SIDES : PARTS[half].sides);
+
+/** The parts that can have each half of a side of a cell. */
+const HALVES_ON = Object.fromEntries(
+  (["n", "s", "e", "w"] as const).map((side) => [side, ([0, 1] as const).map((part) => HALVES.filter((h) => PARTS[h].sides.some(([s, p]) => s === side && p === part)))]),
+) as unknown as Readonly<Record<SideName, readonly [readonly Half[], readonly Half[]]>>;
 
 /**
  * A door, an iris valve, an opening (a stretch of wall left out, so two rooms
@@ -48,13 +169,15 @@ export type AccessKind = (typeof ACCESS_KINDS)[number];
 export interface EdgeFixture {
   readonly kind: EdgeKind;
   readonly deck: number;
-  /** Where it starts along the wall, in whole or half squares. */
+  /** Where it starts along the wall, in whole or half squares; for a slanted one, the top left corner of the box round it. */
   readonly x: number;
   readonly y: number;
   readonly edge: Edge;
   /**
    * Squares of wall it spans, along the wall: east from (x, y) for a north
    * edge, south for a west one, in whole or half squares. Absent means one.
+   * A slanted one's length is the squares it crosses, across the page or down
+   * it, whichever is more, so it is really somewhat longer than it says.
    * A wide door is one fixture; two doors side by side are two. FP 7.1.1.
    */
   readonly length?: number;
@@ -100,7 +223,11 @@ export interface PlacedTile {
 
 export interface Deck {
   readonly name: string;
-  /** Half-square cells by their top left corner, "x,y". An absent cell is empty. */
+  /**
+   * Half-square cells by their top left corner, "x,y". An absent cell is
+   * empty. A cell a slanted wall cuts is one or both of its parts instead,
+   * "x,y,nw" and "x,y,se" say, never of one owner. FP 4.2.3.
+   */
   readonly cells: Readonly<Record<string, Owner>>;
 }
 
@@ -157,11 +284,120 @@ export function emptyPlan(): FloorPlan {
   return { version: PLAN_VERSION, decks: [{ name: "Deck 1", cells: {} }], fixtures: [], tiles: [], remembered: {} };
 }
 
-export const cellKey = (x: number, y: number): string => `${x},${y}`;
+export const cellKey = (x: number, y: number, half?: Half): string => (half === undefined ? `${x},${y}` : `${x},${y},${half}`);
+export const keyOf = ([x, y, half]: Cell): string => cellKey(x, y, half);
 
-export function parseCell(key: string): [number, number] {
-  const [x, y] = key.split(",").map(Number);
-  return [x ?? 0, y ?? 0];
+export function parseCell(key: string): [number, number, Half?] {
+  const [x, y, half] = key.split(",");
+  return half === undefined ? [Number(x), Number(y ?? 0)] : [Number(x), Number(y), half as Half];
+}
+
+/** The same cell, or half cell, somewhere else. */
+export const shifted = ([x, y, half]: Cell, dx: number, dy: number): Cell => {
+  const [nx, ny] = [toHalf(x + dx), toHalf(y + dy)];
+  return half === undefined ? [nx, ny] : [nx, ny, half];
+};
+
+/** How much floor cells come to, in squares: a quarter for a cell, and for part of one as much of that as it is. */
+export const squaresIn = (cells: readonly Cell[]): number => cells.reduce((sum, c) => sum + (c[2] === undefined ? 1 : PARTS[c[2]].share), 0) * CELL * CELL;
+
+/**
+ * What an area counts as: the whole quarters in it. The slivers along a
+ * slanted wall are added up with the rest of a room first, so it counts the
+ * same wherever it is and however it is turned, and only what is then left
+ * over, too small to be used, is not counted. FP 4.2.4.
+ */
+export const usable = (squares: number): number => Math.floor(squares * 4 + 1e-6) / 4;
+
+/** The middle of a cell, or of part of one. */
+export function middleOfCell([x, y, half]: Cell): [number, number] {
+  const [mx, my] = half === undefined ? [0.5, 0.5] : PARTS[half].middle;
+  return [x + mx * CELL, y + my * CELL];
+}
+
+type Cells = Readonly<Record<string, Owner>>;
+
+/** What is painted along one side of a cell, or along one half of that side: the cell itself, or the part of it that has it. */
+export function pieceOn(cells: Cells, x: number, y: number, side: SideName, part: 0 | 1 = 0): Cell | undefined {
+  if (cells[cellKey(x, y)] !== undefined) return [x, y];
+  for (const half of HALVES_ON[side][part]) if (cells[cellKey(x, y, half)] !== undefined) return [x, y, half];
+  return undefined;
+}
+
+/** Whether a point is in part of a cell. One on the line itself is in the part above. */
+function isIn(half: Half, fx: number, fy: number): boolean {
+  const { from, to, above } = CUTS[PARTS[half].slant];
+  const under = (to[0] - from[0]) * (fy - from[1]) - (to[1] - from[1]) * (fx - from[0]) > 1e-9;
+  return under === (half !== above);
+}
+
+/** Whether one part of a cell lies wholly in another, however each is cut. */
+export function isPartOf(half: Half, other: Half): boolean {
+  const { from, to, above } = CUTS[PARTS[other].slant];
+  const sign = other === above ? -1 : 1;
+  return PARTS[half].corners.every(([fx, fy]) => ((to[0] - from[0]) * (fy - from[1]) - (to[1] - from[1]) * (fx - from[0])) * sign > -1e-9);
+}
+
+/** What is painted at a point: a cell, or the part of one the point is in. */
+export function pieceAt(cells: Cells, px: number, py: number): Cell | undefined {
+  const [x, y] = [cellOf(px), cellOf(py)];
+  if (cells[cellKey(x, y)] !== undefined) return [x, y];
+  const [fx, fy] = [(px - x) / CELL, (py - y) / CELL];
+  for (const half of HALVES) if (cells[cellKey(x, y, half)] !== undefined && isIn(half, fx, fy)) return [x, y, half];
+  return undefined;
+}
+
+/** What is painted each side of a stretch of wall: before it, which is above or to the left, and after. */
+export function besideStretch(cells: Cells, x: number, y: number, edge: Stretch, part: 0 | 1 = 0): readonly [Cell | undefined, Cell | undefined] {
+  if (edge === "n") return [pieceOn(cells, x, toHalf(y - CELL), "s", part), pieceOn(cells, x, y, "n", part)];
+  if (edge === "w") return [pieceOn(cells, toHalf(x - CELL), y, "e", part), pieceOn(cells, x, y, "w", part)];
+  if (cells[cellKey(x, y)] !== undefined) return [[x, y], [x, y]];
+  return partsOf(edge).map((half): Cell | undefined => (cells[cellKey(x, y, half)] === undefined ? undefined : [x, y, half])) as [Cell | undefined, Cell | undefined];
+}
+
+/**
+ * Give a cell or half of one to an owner, or empty it with `undefined`, in a
+ * record being made. Half of a whole cell cuts it, and what was there keeps
+ * the rest; two halves of one owner are a whole cell again. A cell is only
+ * ever cut one way, so a half laid across a cut the other way takes it all.
+ * FP 4.2.3.
+ */
+export function lay(cells: Record<string, Owner>, [x, y, half]: Cell, owner: Owner | undefined): void {
+  const whole = cellKey(x, y);
+  const was = cells[whole];
+  const clear = () => {
+    for (const h of HALVES) delete cells[cellKey(x, y, h)];
+  };
+  if (half === undefined) {
+    if (was === undefined) clear();
+    if (owner === undefined) delete cells[whole];
+    else cells[whole] = owner;
+    return;
+  }
+  const other = otherHalf(half);
+  const crossed = HALVES.some((h) => h !== half && h !== other && cells[cellKey(x, y, h)] !== undefined);
+  const beside = crossed ? owner : (was ?? cells[cellKey(x, y, other)]);
+  delete cells[whole];
+  clear();
+  if (owner === beside) {
+    if (owner !== undefined) cells[whole] = owner;
+    return;
+  }
+  if (owner !== undefined) cells[cellKey(x, y, half)] = owner;
+  if (beside !== undefined) cells[cellKey(x, y, other)] = beside;
+}
+
+/** Pick a cell or half of one up out of a record being made, and say whose it was. */
+export function lift(cells: Record<string, Owner>, cell: Cell): Owner | undefined {
+  const owner = cells[keyOf(cell)] ?? (cell[2] === undefined ? undefined : cells[cellKey(cell[0], cell[1])]);
+  if (owner !== undefined) lay(cells, cell, undefined);
+  return owner;
+}
+
+/** Whether a cell or half of one has nothing painted under it, of the cells named. */
+export function isClear(taken: ReadonlySet<string>, [x, y, half]: Cell): boolean {
+  if (taken.has(cellKey(x, y))) return false;
+  return HALVES.every((h) => (half !== undefined && h === otherHalf(half)) || !taken.has(cellKey(x, y, h)));
 }
 
 /** The component key an owner belongs to, with any instance number taken off. */
@@ -178,20 +414,16 @@ export function instanceOf(owner: Owner): number | undefined {
 
 export const instanceOwner = (key: string, instance: number): Owner => `${key}#${instance}`;
 
-function replaceDeck(plan: FloorPlan, at: number, deck: Deck): FloorPlan {
+export function replaceDeck(plan: FloorPlan, at: number, deck: Deck): FloorPlan {
   return { ...plan, decks: plan.decks.map((d, i) => (i === at ? deck : d)) };
 }
 
 /** Give cells to an owner, or empty them with `undefined`. Each is named by its top left corner. */
-export function paint(plan: FloorPlan, deck: number, squares: readonly (readonly [number, number])[], owner: Owner | undefined): FloorPlan {
+export function paint(plan: FloorPlan, deck: number, squares: readonly Cell[], owner: Owner | undefined): FloorPlan {
   const target = plan.decks[deck];
   if (target === undefined || squares.length === 0) return plan;
   const cells: Record<string, Owner> = { ...target.cells };
-  for (const [x, y] of squares) {
-    const key = cellKey(x, y);
-    if (owner === undefined) delete cells[key];
-    else cells[key] = owner;
-  }
+  for (const cell of squares) lay(cells, cell, owner);
   return replaceDeck(plan, deck, { ...target, cells });
 }
 
@@ -259,8 +491,7 @@ export function shiftDeck(plan: FloorPlan, at: number, dx: number, dy: number): 
   if (deck === undefined) return plan;
   const cells: Record<string, Owner> = {};
   for (const [key, owner] of Object.entries(deck.cells)) {
-    const [x, y] = parseCell(key);
-    cells[cellKey(toHalf(x + dx), toHalf(y + dy))] = owner;
+    cells[keyOf(shifted(parseCell(key), dx, dy))] = owner;
   }
   return {
     ...replaceDeck(plan, at, { ...deck, cells }),
@@ -269,13 +500,38 @@ export function shiftDeck(plan: FloorPlan, at: number, dx: number, dy: number): 
   };
 }
 
-/** Every half-square stretch of wall an edge fixture covers, as "x,y,n" or "x,y,w". */
-export function edgesOf(f: EdgeFixture): string[] {
+/** Every half-square stretch of wall an edge fixture covers, as "x,y,n" or "x,y,w", or by the cells a slanted one crosses and how, "x,y,df1". */
+export function edgesOf(f: Pick<EdgeFixture, "x" | "y" | "edge" | "length">): string[] {
   const out: string[] = [];
-  for (let along = 0; along < (f.length ?? 1) - 1e-9; along += CELL) {
-    out.push(f.edge === "n" ? `${toHalf(f.x + along)},${f.y},n` : `${f.x},${toHalf(f.y + along)},w`);
+  const many = Math.round((f.length ?? 1) / CELL);
+  const [wide, high] = edgeSize(f);
+  const up = f.edge[0] === "u";
+  for (let i = 0; i < many; i++) {
+    const along = i * CELL;
+    // Two to one, it goes one cell over for every two along.
+    const over = Math.floor(i / 2) * CELL;
+    const second = `${(i % 2) + 1}`;
+    const [x, y, how] =
+      f.edge === "n" ? [f.x + along, f.y, "n"]
+      : f.edge === "w" ? [f.x, f.y + along, "w"]
+      : f.edge.endsWith("f") ? [f.x + along, up ? f.y + high - CELL - over : f.y + over, f.edge + second]
+      : f.edge.endsWith("t") ? [up ? f.x + wide - CELL - over : f.x + over, f.y + along, f.edge + second]
+      : [f.x + along, up ? f.y + high - CELL - along : f.y + along, f.edge];
+    out.push(`${toHalf(x as number)},${toHalf(y as number)},${how}`);
   }
   return out;
+}
+
+/** The box round an edge fixture, wide and high. One along a wall has no thickness. */
+export function edgeSize(f: Pick<EdgeFixture, "edge" | "length">): readonly [number, number] {
+  const length = f.length ?? 1;
+  return [f.edge === "w" ? 0 : f.edge.endsWith("t") ? length / 2 : length, f.edge === "n" ? 0 : f.edge.endsWith("f") ? length / 2 : length];
+}
+
+/** The two ends of an edge fixture or a run of wall, left end first, or the top one of one straight down. */
+export function edgeEnds(f: Pick<EdgeFixture, "x" | "y" | "edge" | "length">): readonly [Spot, Spot] {
+  const [w, h] = edgeSize(f);
+  return f.edge[0] === "u" ? [[f.x, f.y + h], [f.x + w, f.y]] : [[f.x, f.y], [f.x + w, f.y + h]];
 }
 
 /** Every stretch of wall on a deck that an opening leaves out. FP 7.1.4. */
@@ -318,7 +574,7 @@ export function removeFixture(plan: FloorPlan, fixture: Fixture): FloorPlan {
  * lists. FP 10.9.1.
  */
 export interface Group {
-  readonly squares: readonly (readonly [number, number])[];
+  readonly squares: readonly Cell[];
   readonly fixtures: readonly number[];
   readonly tiles: readonly number[];
 }
@@ -407,19 +663,16 @@ export function isOverlayTile(tile: Pick<PlacedTile, "tile">): boolean {
 }
 
 /** Move a set of cells on a deck by whole or half squares, keeping their owner. Whatever was under them is replaced. */
-export function moveSquares(plan: FloorPlan, deck: number, squares: readonly (readonly [number, number])[], dx: number, dy: number): FloorPlan {
+export function moveSquares(plan: FloorPlan, deck: number, squares: readonly Cell[], dx: number, dy: number): FloorPlan {
   const target = plan.decks[deck];
   if (target === undefined || squares.length === 0 || (dx === 0 && dy === 0)) return plan;
   const cells: Record<string, Owner> = { ...target.cells };
-  const moving: [string, Owner][] = [];
-  for (const [x, y] of squares) {
-    const key = cellKey(x, y);
-    const owner = cells[key];
-    if (owner === undefined) continue;
-    moving.push([cellKey(toHalf(x + dx), toHalf(y + dy)), owner]);
-    delete cells[key];
+  const moving: [Cell, Owner][] = [];
+  for (const cell of squares) {
+    const owner = lift(cells, cell);
+    if (owner !== undefined) moving.push([shifted(cell, dx, dy), owner]);
   }
-  for (const [key, owner] of moving) cells[key] = owner;
+  for (const [cell, owner] of moving) lay(cells, cell, owner);
   return replaceDeck(plan, deck, { ...target, cells });
 }
 
@@ -437,18 +690,15 @@ export function moveGroupToDeck(plan: FloorPlan, from: number, group: Group, to:
   const source = plan.decks[from];
   const target = plan.decks[to];
   if (source === undefined || target === undefined || from === to) return undefined;
-  const moving = group.squares.filter(([x, y]) => source.cells[cellKey(x, y)] !== undefined);
+  const left: Record<string, Owner> = { ...source.cells };
+  const lifted = group.squares.map((cell) => [cell, lift(left, cell)] as const);
+  const moving = lifted.filter(([, owner]) => owner !== undefined).map(([cell]) => cell);
   if (moving.length === 0 && group.fixtures.length === 0 && group.tiles.length === 0) return undefined;
   // Pieces without a room under them find their space by where they stand.
   const anchors = moving.length > 0 ? moving : [...group.fixtures.map((i) => plan.fixtures[i]!), ...group.tiles.map((i) => plan.tiles[i]!)].map((f) => [f.x, f.y] as const);
   const [dx, dy] = clearOffset(plan, to, anchors);
-  const left: Record<string, Owner> = { ...source.cells };
   const arrived: Record<string, Owner> = { ...target.cells };
-  for (const [x, y] of moving) {
-    const key = cellKey(x, y);
-    arrived[cellKey(toHalf(x + dx), toHalf(y + dy))] = left[key]!;
-    delete left[key];
-  }
+  for (const [cell, owner] of lifted) if (owner !== undefined) lay(arrived, shifted(cell, dx, dy), owner);
   const fixtures = new Set(group.fixtures);
   const tiles = new Set(group.tiles);
   return {
@@ -458,7 +708,7 @@ export function moveGroupToDeck(plan: FloorPlan, from: number, group: Group, to:
       fixtures: plan.fixtures.map((f, i) => (fixtures.has(i) ? { ...f, deck: to, x: toHalf(f.x + dx), y: toHalf(f.y + dy) } : f)),
       tiles: plan.tiles.map((t, i) => (tiles.has(i) ? { ...t, deck: to, x: toHalf(t.x + dx), y: toHalf(t.y + dy) } : t)),
     },
-    group: { ...group, squares: moving.map(([x, y]) => [toHalf(x + dx), toHalf(y + dy)] as const) },
+    group: { ...group, squares: moving.map((cell) => shifted(cell, dx, dy)) },
   };
 }
 
@@ -468,11 +718,11 @@ export function moveGroupToDeck(plan: FloorPlan, from: number, group: Group, to:
  * far as a deck of an ordinary ship runs, and failing that just past the
  * deck's right-hand edge, where there is always room.
  */
-function clearOffset(plan: FloorPlan, to: number, moving: readonly (readonly [number, number])[]): [number, number] {
+function clearOffset(plan: FloorPlan, to: number, moving: readonly Cell[]): [number, number] {
   const target = plan.decks[to]!;
   const taken = tiledSquares(plan, to);
   for (const key of Object.keys(target.cells)) taken.add(key);
-  const fits = (dx: number, dy: number) => moving.every(([x, y]) => !taken.has(cellKey(toHalf(x + dx), toHalf(y + dy))));
+  const fits = (dx: number, dy: number) => moving.every((cell) => isClear(taken, shifted(cell, dx, dy)));
 
   // Rings of whole squares outward, nearest first in each, as far as a deck
   // of an ordinary ship runs. Failing that, just past the deck's right-hand
@@ -503,12 +753,12 @@ export function remember(plan: FloorPlan, components: readonly { key: string; la
   return { ...plan, remembered };
 }
 
-/** Every cell of the plan, with its deck, its corner and its owner. */
-export function* allSquares(plan: FloorPlan): Generator<{ deck: number; x: number; y: number; owner: Owner }> {
+/** Every cell and part of a cell of the plan, with its deck, its corner, its owner and how much of a square it is. */
+export function* allSquares(plan: FloorPlan): Generator<{ deck: number; x: number; y: number; owner: Owner; area: number }> {
   for (const [deck, d] of plan.decks.entries()) {
     for (const [key, owner] of Object.entries(d.cells)) {
-      const [x, y] = parseCell(key);
-      yield { deck, x, y, owner };
+      const cell = parseCell(key);
+      yield { deck, x: cell[0], y: cell[1], owner, area: squaresIn([cell]) };
     }
   }
 }
@@ -551,10 +801,12 @@ export function readPlan(raw: unknown): FloorPlan | undefined {
     const cells: Record<string, Owner> = {};
     if (typeof deck.cells === "object" && deck.cells !== null) {
       for (const [key, owner] of Object.entries(deck.cells as Record<string, unknown>)) {
-        if (!/^-?\d+(\.5)?,-?\d+(\.5)?$/.test(key) || typeof owner !== "string" || owner === "") continue;
-        const [x, y] = parseCell(key);
-        if (whole) for (const [cx, cy] of area(x, y, 1, 1)) cells[cellKey(cx, cy)] = owner;
-        else cells[key] = owner;
+        if (!/^-?\d+(\.5)?,-?\d+(\.5)?(,(nw|ne|sw|se)[ftFT]?)?$/.test(key) || typeof owner !== "string" || owner === "") continue;
+        const cell = parseCell(key);
+        if (whole) for (const [cx, cy] of area(cell[0], cell[1], 1, 1)) cells[cellKey(cx, cy)] = owner;
+        else if (cell[2] === undefined) cells[key] = owner;
+        // Laid, so a cell never comes back as more than two halves, or as both halves and a whole.
+        else lay(cells, cell, owner);
       }
     }
     decks.push({ name: typeof deck.name === "string" ? deck.name : `Deck ${decks.length + 1}`, cells });
@@ -567,9 +819,12 @@ export function readPlan(raw: unknown): FloorPlan | undefined {
     if (typeof it["deck"] !== "number" || typeof it["x"] !== "number" || typeof it["y"] !== "number") continue;
     if (it["deck"] < 0 || it["deck"] >= decks.length) continue;
     const half = { deck: it["deck"], x: toHalf(it["x"]), y: toHalf(it["y"]) };
-    if ((it["kind"] === "door" || it["kind"] === "iris" || it["kind"] === "open" || it["kind"] === "wall") && (it["edge"] === "n" || it["edge"] === "w")) {
-      const length = typeof it["length"] === "number" && it["length"] !== 1 ? Math.max(CELL, toHalf(it["length"])) : undefined;
-      fixtures.push({ kind: it["kind"], edge: it["edge"], ...half, ...(length === undefined ? {} : { length }) });
+    if ((it["kind"] === "door" || it["kind"] === "iris" || it["kind"] === "open" || it["kind"] === "wall") && (it["edge"] === "n" || it["edge"] === "w" || SLOPES.includes(it["edge"] as Slope))) {
+      const edge = it["edge"] as Edge;
+      // Two to one, a slant only comes back to a corner every whole square.
+      const long = typeof it["length"] !== "number" ? 1 : edge.length === 2 ? Math.max(1, Math.round(it["length"])) : Math.max(CELL, toHalf(it["length"]));
+      const length = long === 1 ? undefined : long;
+      fixtures.push({ kind: it["kind"], edge, ...half, ...(length === undefined ? {} : { length }) });
       continue;
     }
     const kind = it["kind"];

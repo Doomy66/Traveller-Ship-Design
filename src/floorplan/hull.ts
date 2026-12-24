@@ -11,7 +11,7 @@
  * w up, in squares, with w = 0 at the lowest deck's floor.
  */
 
-import { baseKey, CELL, CORRIDOR, LONGEST_NOSE, parseCell } from "./plan";
+import { allSquares, baseKey, CELL, cellKey, CORRIDOR, LONGEST_NOSE, otherHalf, parseCell, squaresIn } from "./plan";
 import type { Manifest } from "./manifest";
 import type { Exterior, FloorPlan, HullStyle } from "./plan";
 import { heading, levelOf } from "./solid";
@@ -408,7 +408,9 @@ export function hullFor(plan: FloorPlan, manifest: Pick<Manifest, "usableTons" |
   for (const [deck, d] of plan.decks.entries()) {
     const level = levelOf(plan, deck);
     for (const [at, owner] of Object.entries(d.cells)) {
-      const [x, y] = parseCell(at);
+      const [x, y, half] = parseCell(at);
+      // A cell a slanted wall cuts is in the ship when at least half of it is.
+      if (half !== undefined && squaresIn([[x, y, half]]) + (d.cells[cellKey(x, y, otherHalf(half))] === undefined ? 0 : 1) < (CELL * CELL) / 2) continue;
       const [cx, cy] = [x + CELL / 2, y + CELL / 2];
       cells.push({ level, deck, u: hx * cx + hy * cy, v: -hy * cx + hx * cy, key: baseKey(owner) });
     }
@@ -460,7 +462,7 @@ export function hullFor(plan: FloorPlan, manifest: Pick<Manifest, "usableTons" |
   };
 
   // A plan with much of the ship left off it, fuel most of all, gets a fuller hull.
-  const missing = (manifest.usableTons * 2) / (cells.length * CELL * CELL) - 1;
+  const missing = (manifest.usableTons * 2) / [...allSquares(plan)].reduce((sum, c) => sum + c.area, 0) - 1;
   const fuller = Math.max(0, Math.min(1, missing)) * (style.round > 1 ? 1 : 0.4);
   const margin = style.margin + fuller;
 

@@ -8,10 +8,14 @@ import { accessCells, joinsDecks } from "./check";
 import type { Region } from "./geometry";
 import { labelPoint, regions, storedEdge, walls } from "./geometry";
 import type { Component } from "./manifest";
-import type { AccessKind, Deck, Edge, FloorPlan } from "./plan";
-import { baseKey, CELL, cellKey, edgesOf, openings, parseCell, toHalf } from "./plan";
+import type { AccessKind, Cell, Deck, Edge, FloorPlan, SideName, Stretch } from "./plan";
+import { baseKey, besideStretch, CELL, edgeSize, edgesOf, isSlanted, keyOf, openings, parseCell, pieceOn, slantEnds, slopeOf, squaresIn } from "./plan";
 
-/** A straight stretch of wall, from (x, y) east for a north edge or south for a west one. */
+/**
+ * A straight stretch of wall, from (x, y) east for a north edge or south for a
+ * west one. For a slanted one (x, y) is the top left corner of the box it runs
+ * corner to corner of, and its length the longer side of that box.
+ */
 export interface WallRun {
   readonly x: number;
   readonly y: number;
@@ -31,9 +35,8 @@ export function wallRuns(plan: FloorPlan, deck: number): WallRun[] {
   if (d === undefined) return [];
   const edges = new Map<string, boolean>();
   for (const side of walls(d)) {
-    const { x, y, edge } = storedEdge(side);
-    const before = edge === "n" ? cellKey(x, toHalf(y - CELL)) : cellKey(toHalf(x - CELL), y);
-    edges.set(`${x},${y},${edge}`, d.cells[before] === undefined || d.cells[cellKey(x, y)] === undefined);
+    const { x, y, edge, part } = storedEdge(side);
+    edges.set(`${x},${y},${edge}${part === undefined ? "" : `,${part}`}`, besideStretch(d.cells, x, y, edge, part).some((piece) => piece === undefined));
   }
   const cut = openings(plan, deck);
   for (const f of plan.fixtures) {
@@ -43,33 +46,50 @@ export function wallRuns(plan: FloorPlan, deck: number): WallRun[] {
       else if (!edges.has(key)) edges.set(key, false);
     }
   }
-  const lines = new Map<string, { edge: Edge; outer: boolean; across: number; along: number[] }>();
+  // Each line there is any wall on, with the stretches of it there are, along the page or, for one that is steeper, down it.
+  const lines = new Map<string, { edge: Edge; outer: boolean; across: number; along: (readonly [number, number])[] }>();
   for (const [key, outer] of edges) {
-    if (cut.has(key)) continue;
-    const [a, b, edge] = key.split(",") as [string, string, Edge];
-    const across = Number(edge === "n" ? b : a);
+    const [a, b, how, half] = key.split(",") as [string, string, Stretch, string | undefined];
+    if (cut.has(`${a},${b},${how}`)) continue;
+    const [x, y] = [Number(a), Number(b)];
+    const edge = how === "n" || how === "w" ? how : slopeOf(how);
+    const [from, to] = how === "n" ? [[x, y], [x + CELL, y]] : how === "w" ? [[x, y], [x, y + CELL]] : slantEnds(x, y, how);
+    const down = runsDown(edge);
+    // Where the line would meet the edge of the page, which is the same all along it.
+    const across = down ? from![0]! - from![1]! * leanOf(edge) : from![1]! - from![0]! * leanOf(edge);
+    let [low, high] = (down ? [from![1]!, to![1]!] : [from![0]!, to![0]!]).sort((p, q) => p - q) as [number, number];
+    if (half === "0") high -= CELL / 2;
+    if (half === "1") low += CELL / 2;
     const id = `${edge},${across},${outer}`;
     const line = lines.get(id) ?? { edge, outer, across, along: [] };
-    line.along.push(Number(edge === "n" ? a : b));
+    line.along.push([low, high]);
     lines.set(id, line);
   }
   const out: WallRun[] = [];
   for (const { edge, outer, across, along } of lines.values()) {
-    along.sort((a, b) => a - b);
-    let start = along[0]!;
-    let end = start;
-    const close = () => out.push({ x: edge === "n" ? start : across, y: edge === "n" ? across : start, edge, outer, length: end - start });
-    for (const at of along) {
-      if (at !== end) {
+    along.sort((a, b) => a[0] - b[0]);
+    let [start, end] = along[0]!;
+    const lean = leanOf(edge);
+    const close = () => {
+      const over = Math.min(across + start * lean, across + end * lean);
+      out.push({ ...(runsDown(edge) ? { x: over, y: start } : { x: start, y: over }), edge, outer, length: end - start });
+    };
+    for (const [from, to] of along) {
+      if (from > end) {
         close();
-        start = at;
+        start = from;
       }
-      end = at + CELL;
+      end = to;
     }
     close();
   }
   return out;
 }
+
+/** Whether a wall goes further down the page than across it, and so is measured down it. */
+const runsDown = (edge: Edge): boolean => edge === "w" || edge.endsWith("t");
+/** How far over a wall goes for each square along it. */
+const leanOf = (edge: Edge): number => (isSlanted(edge) ? (edge[0] === "d" ? 1 : -1) * (edge.length === 2 ? 0.5 : 1) : 0);
 
 export interface Rect {
   readonly x: number;
@@ -78,10 +98,11 @@ export interface Rect {
   readonly h: number;
 }
 
-/** Cells as few rectangles as a simple sweep finds: strips along each row, joined down where they match. */
-export function rectangles(cells: Iterable<readonly [number, number]>): Rect[] {
+/** Whole cells as few rectangles as a simple sweep finds: strips along each row, joined down where they match. Halves are left out. */
+export function rectangles(cells: Iterable<Cell>): Rect[] {
   const rows = new Map<number, number[]>();
-  for (const [x, y] of cells) {
+  for (const [x, y, half] of cells) {
+    if (half !== undefined) continue;
     const row = rows.get(y) ?? [];
     row.push(x);
     rows.set(y, row);
@@ -107,7 +128,7 @@ export function rectangles(cells: Iterable<readonly [number, number]>): Rect[] {
   return out;
 }
 
-export const deckCells = (deck: Deck): [number, number][] => Object.keys(deck.cells).map(parseCell);
+export const deckCells = (deck: Deck): Cell[] => Object.keys(deck.cells).map(parseCell);
 
 /** A lift, hatch or stairs that lines up with one on the next deck, by the middle of where they overlap. */
 export interface Shaft {
@@ -182,7 +203,7 @@ const MOUNT_SQUARES = 10;
 /** A mount for each turret and barbette on the plan. FP 13.4. */
 export function mounts(plan: FloorPlan, components: readonly Component[]): Mount[] {
   const weapons = new Set(components.filter((c) => c.group === "weapons" && c.key.startsWith("weapon:")).map((c) => c.key));
-  const fits = (r: Region) => weapons.has(baseKey(r.owner)) && r.squares.length * CELL * CELL <= MOUNT_SQUARES;
+  const fits = (r: Region) => weapons.has(baseKey(r.owner)) && squaresIn(r.squares) <= MOUNT_SQUARES;
   return plan.decks.flatMap((d, deck) =>
     regions(d)
       .filter(fits)
@@ -221,9 +242,15 @@ export function outerDoors(plan: FloorPlan): OuterDoor[] {
     const cells = plan.decks[f.deck]?.cells;
     if (cells === undefined) return [];
     const length = f.length ?? 1;
+    if (isSlanted(f.edge)) return slantedDoor(plan, f);
     const steps = Array.from({ length: Math.round(length / CELL) }, (_, i) => i * CELL);
     // A wall runs down the page from a west edge and across it from a north one.
-    const at = (along: number, off: number) => cells[f.edge === "w" ? cellKey(f.x + off, f.y + along) : cellKey(f.x + along, f.y + off)];
+    const at = (along: number, off: number) => {
+      const [x, y] = f.edge === "w" ? [f.x + off, f.y + along] : [f.x + along, f.y + off];
+      const side: SideName = f.edge === "w" ? (off < 0 ? "e" : "w") : off < 0 ? "s" : "n";
+      const piece = pieceOn(cells, x, y, side);
+      return piece === undefined ? undefined : cells[keyOf(piece)];
+    };
     const owners = (off: number) => steps.flatMap((s) => at(s, off) ?? []);
     const [before, after] = [owners(-CELL), owners(0)];
     if ((before.length === 0) === (after.length === 0)) return [];
@@ -234,4 +261,39 @@ export function outerDoors(plan: FloorPlan): OuterDoor[] {
     const [x, y] = way === 0 ? [f.x, f.y + length / 2] : [f.x + length / 2, f.y];
     return [{ deck: f.deck, x, y, out: way === 0 ? ([sign, 0] as const) : ([0, sign] as const), length, iris: f.kind === "iris", room: baseKey((sign > 0 ? before : after)[0]!) }];
   });
+}
+
+/**
+ * A door in a slanted outside wall. It faces two of the ship's ways at once;
+ * it is given as facing whichever of them is clear out to the edge of the
+ * deck, across the page first, and as wide as it looks from there, which is
+ * how far it reaches along that side. FP 14.5.
+ */
+function slantedDoor(plan: FloorPlan, f: Extract<FloorPlan["fixtures"][number], { edge: Edge }>): OuterDoor[] {
+  const cells = plan.decks[f.deck]!.cells;
+  const stretches = edgesOf(f).map((key) => {
+    const [x, y, how] = key.split(",") as [string, string, Stretch];
+    return besideStretch(cells, Number(x), Number(y), how);
+  });
+  const crossed = edgesOf(f).map((key) => key.split(",").slice(0, 2).map(Number) as [number, number]);
+  const sides = [0, 1].map((side) => stretches.map((pair) => pair[side]).filter((c) => c !== undefined));
+  if ((sides[0]!.length === 0) === (sides[1]!.length === 0)) return [];
+  const [inside] = sides.find((s) => s.length > 0)!;
+  const up = sides[0]!.length === 0 ? -1 : 1;
+  const painted = Object.keys(cells).map(parseCell);
+  const rows = new Set(crossed.map(([, y]) => y));
+  const columns = new Set(crossed.map(([x]) => x));
+  // Out over the top half of a wall running down to the right is to the right, and of one running up, to the left.
+  const across = f.edge[0] === "d" ? -up : up;
+  const clear = (way: 0 | 1, sign: number) => {
+    const [mine, over] = way === 0 ? [rows, crossed.map(([x]) => x)] : [columns, crossed.map(([, y]) => y)];
+    const from = sign > 0 ? Math.max(...over) : Math.min(...over);
+    return !painted.some((c) => mine.has(c[way === 0 ? 1 : 0]) && (c[way] - from) * sign > 0);
+  };
+  const ways = [[across, 0], [0, up]] as const;
+  // One that lies flat faces up or down the page more than across it.
+  const out = (f.edge.endsWith("f") ? [ways[1], ways[0]] : ways).find((way) => (way[0] === 0 ? clear(1, up) : clear(0, across)));
+  if (out === undefined) return [];
+  const [w, h] = edgeSize(f);
+  return [{ deck: f.deck, x: f.x + w / 2, y: f.y + h / 2, out, length: out[0] === 0 ? w : h, iris: f.kind === "iris", room: baseKey(cells[keyOf(inside!)]!) }];
 }

@@ -3,6 +3,16 @@
 The version in [package.json](package.json) is the one number that reaches a
 user. Dates are the day the release was tagged.
 
+## 2.10.1 — 2026-12-24
+
+The designer works on a phone or tablet.
+
+- **The form can be reached.** On a narrow screen the sheet lay over it, and only the description could be changed. The form now fills the screen, with the sheet under it.
+- **Floor plans by touch.** One finger draws, selects and moves things, two move the deck and zoom, and a piece goes down where the finger lifts. The components and pieces are under the deck.
+- **3D by touch**, with its controls under the model. Tap a room for its name.
+- **Opening a ship** on a phone no longer limits the file picker to kinds of file the phone may not know.
+- **On every screen**, a click straight after typing a number is no longer lost, and Tab goes on to the next box.
+
 ## 2.10.0 — 2026-12-24
 
 Suggest a layout, in the Deck menu on the Floor plan screen, draws much better ships.

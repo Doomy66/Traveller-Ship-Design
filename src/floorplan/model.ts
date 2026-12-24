@@ -395,7 +395,9 @@ export function renderModel(holder: HTMLElement, host: Pick<FloorPlanHost, "mani
     insideTab.classList.toggle("on", !exterior);
     outsideControls.hidden = !exterior;
     insideControls.hidden = exterior;
-    hint.textContent = `Drag to turn, right drag to move, wheel to zoom.${exterior ? "" : " Point at a room for its name."}`;
+    hint.textContent = matchMedia("(pointer: coarse)").matches
+      ? `One finger turns it, two move it and zoom.${exterior ? "" : " Tap a room for its name."}`
+      : `Drag to turn, right drag to move, wheel to zoom.${exterior ? "" : " Point at a room for its name."}`;
     const { plan, manifest } = host;
     const chosen = plan.exterior ?? {};
     const own = styleFor(manifest);
@@ -729,7 +731,7 @@ export function renderModel(holder: HTMLElement, host: Pick<FloorPlanHost, "mani
   }
 
   function point(event: PointerEvent): void {
-    if (exterior || model === undefined || built === undefined || event.buttons !== 0) return;
+    if (exterior || model === undefined || built === undefined || (event.buttons !== 0 && event.type !== "pointerup")) return;
     const area = renderer.domElement.getBoundingClientRect();
     const x = event.clientX - area.left;
     const y = event.clientY - area.top;
@@ -763,7 +765,16 @@ export function renderModel(holder: HTMLElement, host: Pick<FloorPlanHost, "mani
     tip.style.top = `${Math.min(y + 14, Math.max(0, area.height - tip.offsetHeight - 4))}px`;
   }
   renderer.domElement.addEventListener("pointermove", point);
-  renderer.domElement.addEventListener("pointerleave", () => {
+  // A finger has no pointing without touching: a tap names the room, and the name stays.
+  let tapped: [number, number] | undefined;
+  renderer.domElement.addEventListener("pointerdown", (event) => {
+    tapped = event.pointerType === "touch" && event.isPrimary ? [event.clientX, event.clientY] : undefined;
+  });
+  renderer.domElement.addEventListener("pointerup", (event) => {
+    if (tapped !== undefined && Math.hypot(event.clientX - tapped[0], event.clientY - tapped[1]) < 8) point(event);
+  });
+  renderer.domElement.addEventListener("pointerleave", (event) => {
+    if (event.pointerType === "touch") return;
     unlight();
     draw();
   });

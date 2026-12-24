@@ -557,6 +557,10 @@ Rounding up gives the Corvette three where the book gives two. Rounding down giv
 
 10.6.1 Because the form outlives most changes, no handler may close over the design it was drawn from. One that did would write back a snapshot taken before the last few edits and silently undo them. Every handler reads the live design at the moment it fires.
 
+10.6.2 A number is taken as its box is left, which is when something else is pressed. A redraw of the form then waits until that press, or Tab, is over, so the press is not lost with the control it was on, and the cursor goes back to the same control in the new form.
+
+10.6.3 **On a phone**, or a tablet, the form is the width of the screen with the sheet under it, and the page scrolls as one. Controls are of a size for a finger.
+
 10.7 A component's tons, cost and power stand on one row of the sheet, with bandwidth in a column of its own that appears only when something aboard uses it.
 
 10.8 The sheet is as wide as its widest row and no wider, and the form gets the rest. Space the sheet has no use for is space the form wanted.

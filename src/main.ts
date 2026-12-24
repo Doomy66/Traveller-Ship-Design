@@ -17,6 +17,7 @@ import { canRewrite, fileNameFor, open as openDesign, save, type FileHandle } fr
 import { find } from "./ui/dom";
 import { anyOpen, renderForm, setAllOpen } from "./ui/form";
 import type { FormHost } from "./ui/form";
+import { redrawer } from "./ui/redraw";
 import { renderSheet } from "./ui/sheetview";
 import type { Manifest } from "./floorplan/manifest";
 import { manifest as manifestOf } from "./floorplan/manifest";
@@ -114,7 +115,9 @@ const host: FormHost = {
   },
   rebuild(patch) {
     apply(patch);
-    render();
+    drawSheet();
+    showState();
+    redrawForm();
   },
   async chooseDesign() {
     try {
@@ -262,11 +265,21 @@ function showState(): void {
  * position, so it is put back: a designer half way down the weapons should not
  * be returned to the top for having added a turret.
  */
-function render(): void {
+function drawForm(): void {
   const panel = find(".panel-form");
   const scroll = panel.scrollTop;
   renderForm(find("#form"), host);
   panel.scrollTop = scroll;
+}
+
+/** The form again after a change made in it, once any press under way is over. */
+const redrawForm = redrawer(find("#form"), () => {
+  drawForm();
+  showState();
+});
+
+function render(): void {
+  drawForm();
   drawSheet();
   showState();
 }

@@ -114,14 +114,16 @@ function download(name: string, text: string): void {
   link.href = url;
   link.download = name;
   link.click();
-  URL.revokeObjectURL(url);
+  // A phone asks before it saves, and wants the file still there after.
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 function chooseFile(): Promise<File | null> {
   return new Promise((resolve) => {
     const input = document.createElement("input");
     input.type = "file";
-    input.accept = `${EXTENSION},.json,application/json`;
+    // A phone knows files by kind, not by ending, and would grey every .ship out.
+    if (!matchMedia("(pointer: coarse)").matches) input.accept = `${EXTENSION},.json,application/json`;
     input.addEventListener("change", () => resolve(input.files?.[0] ?? null), { once: true });
     input.addEventListener("cancel", () => resolve(null), { once: true });
     input.click();

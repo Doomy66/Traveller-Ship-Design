@@ -358,6 +358,14 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
 
   // ----------------------------------------------------------------- helpers
 
+  // On a phone the lists are under the deck, so a choice there goes back up to it. FP 10.13.
+  for (const [side, chosen] of [[left, ".fp-pick, .fp-find, .fp-chip"], [right, ".fp-symbol, .fp-tileitem"]] as const) {
+    side.addEventListener("click", (event) => {
+      if ((event.target as Element).closest(chosen) === null) return;
+      if (side.getBoundingClientRect().top >= main.getBoundingClientRect().bottom - 1) toolBar.scrollIntoView({ block: "start" });
+    });
+  }
+
   const plan = () => host.plan;
   /** The plan as drawn: with its pieces, or without them when they are hidden. */
   const drawn = () => (piecesShown ? host.plan : withoutPieces(host.plan));
@@ -735,7 +743,7 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
       el("h2", {}, ["Lay the ship out"]),
       el("p", {}, ["Start from a layout made for you, every room placed and sized, and move things about from there:"]),
       suggestRow(),
-      el("p", {}, ["Or draw your own: pick a component on the left and drag its room out on the grid. The size shows as you go."]),
+      el("p", {}, ["Or draw your own: pick a component from the list and drag its room out on the grid. The size shows as you go."]),
     );
   }
 
@@ -1798,6 +1806,33 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
   let marquee: { from: [number, number]; to: [number, number] } | undefined;
   let pan: { x: number; y: number; vx: number; vy: number; click?: Point; moved: boolean } | undefined;
   let spaceHeld = false;
+  /** Fingers on the deck, and where each is. Two of them move the view and zoom it. FP 10.13. */
+  const fingers = new Map<number, { clientX: number; clientY: number }>();
+  /** Two fingers have been down, and until all are up none of them draws. */
+  let pinching = false;
+  /** A finger down with a piece in hand, which is placed where the finger lifts. */
+  let placing = false;
+
+  /** The middle of the two fingers, and how far apart they are. */
+  function spread(): { clientX: number; clientY: number; apart: number } {
+    const [a, b] = [...fingers.values()] as [{ clientX: number; clientY: number }, { clientX: number; clientY: number }];
+    return { clientX: (a.clientX + b.clientX) / 2, clientY: (a.clientY + b.clientY) / 2, apart: Math.max(1, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)) };
+  }
+
+  /** Let go of whatever was being drawn or moved, leaving the plan as it was. */
+  function dropGesture(): void {
+    pan = undefined;
+    canvas.classList.remove("fp-panning");
+    lineDrag = false;
+    marquee = undefined;
+    stroke = undefined;
+    doorDrag = undefined;
+    cutDrag = undefined;
+    drag = undefined;
+    placing = false;
+    drawSelection();
+    drawPreview();
+  }
 
   function strokeOwner(): Owner | undefined | null {
     if (tool.kind === "paint") return tool.owner;
@@ -2046,6 +2081,15 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
       symbol: "Click to place it, as many as you like. R turns, F flips, Esc when done.",
       tile: "Click to place it. R turns, F flips, Esc when done.",
     };
+    if (matchMedia("(pointer: coarse)").matches) {
+      hints.move = "Tap a room, a piece or a door to select it, then drag to move it. Two fingers move the deck and zoom.";
+      hints.paint = `Painting ${tool.kind === "paint" ? nameOf(tool.owner) : ""}. ${drags}.`;
+      hints.corridor = `Painting corridor. ${drags}.`;
+      hints.cut = "Drag a line across a room's corner, or along a side of the ship, at 45° or two to one: what is outside it comes off.";
+      hints.erase = shape === "slant" ? "Drag on the slant to clear floor." : shape === "box" ? "Drag a box to clear it, pieces and all." : "Drag to clear floor.";
+      hints.edge = hints.edge.replaceAll("Click", "Tap");
+      hints.access = hints.symbol = hints.tile = "Drag it into place and lift to put it down.";
+    }
     statusHint.textContent = `${hints[tool.kind]}${mirror !== undefined && tool.kind !== "move" ? " Mirror is on: both sides at once." : ""}`;
   }
 
@@ -2054,6 +2098,20 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
   svg.addEventListener("contextmenu", (event) => event.preventDefault());
 
   svg.addEventListener("pointerdown", (event) => {
+    if (event.pointerType === "touch") {
+      if (event.isPrimary) {
+        fingers.clear();
+        pinching = false;
+      }
+      fingers.set(event.pointerId, { clientX: event.clientX, clientY: event.clientY });
+      if (fingers.size > 1) {
+        pinching = true;
+        hover = undefined;
+        svg.setPointerCapture(event.pointerId);
+        dropGesture();
+        return;
+      }
+    }
     if (event.button === 1 || event.button === 2 || spaceHeld) {
       pan = { x: event.clientX, y: event.clientY, vx: view.x, vy: view.y, moved: false, ...(event.button === 2 && !spaceHeld ? { click: at(event) } : {}) };
       svg.setPointerCapture(event.pointerId);
@@ -2094,6 +2152,11 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
       const several = selection?.type === "group" && selection.room === undefined;
       const again = several ? inGroup(asGroup(selection), p) : stack.some((it) => same(it, selection));
       if (!again) select(stack[0]);
+      // A finger on empty deck moves the view, which has no other button to do it with.
+      if (event.pointerType === "touch" && stack.length === 0 && !again) {
+        pan = { x: event.clientX, y: event.clientY, vx: view.x, vy: view.y, moved: false };
+        return;
+      }
       drag = selection === undefined ? undefined : { from: [p.px, p.py], dx: 0, dy: 0, again, moved: false };
       drawPreview();
       return;
@@ -2129,6 +2192,17 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
       drawPreview();
       return;
     }
+    // A finger places when it lifts: until then it may turn out to be the first of two.
+    if (event.pointerType === "touch") {
+      placing = true;
+      drawPreview();
+      return;
+    }
+    placeAt(p);
+  });
+
+  /** Put the piece in hand down. */
+  function placeAt(p: Point): void {
     if (tool.kind === "tile") {
       const entry = tileById(tool.id);
       if (entry === undefined) return;
@@ -2165,7 +2239,7 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
       recent = [symbol.id, ...recent.filter((id) => id !== symbol.id)].slice(0, RECENT);
       placeBoth({ kind: "symbol", deck, x: ox, y: oy, rotation, ...(flipped ? { flip: true } : {}), symbol: symbol.id });
     }
-  });
+  }
 
   function placeBoth(f: Fixture): void {
     commit(bothSides(f).reduce((next, it) => placeFixture(next, it), plan()));
@@ -2180,6 +2254,16 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
   });
 
   svg.addEventListener("pointermove", (event) => {
+    if (fingers.has(event.pointerId)) {
+      const before = fingers.size === 2 ? spread() : undefined;
+      fingers.set(event.pointerId, { clientX: event.clientX, clientY: event.clientY });
+      if (before !== undefined) {
+        const now = spread();
+        view = { ...view, x: view.x - (now.clientX - before.clientX) / view.scale, y: view.y - (now.clientY - before.clientY) / view.scale };
+        zoom(now.apart / before.apart, now);
+      }
+    }
+    if (pinching && event.pointerType === "touch") return;
     if (pan !== undefined) {
       if (Math.hypot(event.clientX - pan.x, event.clientY - pan.y) > 3) pan.moved = true;
       if (!pan.moved) return;
@@ -2385,7 +2469,14 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
     selectTool({ kind: "paint", owner: nextRoom(component, tally, n) });
   }
 
-  svg.addEventListener("pointerup", () => {
+  svg.addEventListener("pointerup", (event) => {
+    fingers.delete(event.pointerId);
+    if (pinching && event.pointerType === "touch") return;
+    if (placing) {
+      placing = false;
+      placeAt(at(event));
+      return;
+    }
     if (pan !== undefined) {
       const { click, moved } = pan;
       pan = undefined;
@@ -2408,16 +2499,9 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
     else if (cutDrag !== undefined) endCut();
     else endStroke();
   });
-  svg.addEventListener("pointercancel", () => {
-    pan = undefined;
-    lineDrag = false;
-    marquee = undefined;
-    stroke = undefined;
-    doorDrag = undefined;
-    cutDrag = undefined;
-    drag = undefined;
-    drawSelection();
-    drawPreview();
+  svg.addEventListener("pointercancel", (event) => {
+    fingers.delete(event.pointerId);
+    dropGesture();
   });
   svg.addEventListener("pointerleave", () => {
     if (stroke === undefined && drag === undefined && doorDrag === undefined && cutDrag === undefined && marquee === undefined) {
@@ -2472,8 +2556,13 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
     placeViewBox();
   }
 
+  let wide = 0;
   new ResizeObserver(() => {
-    if (!fitted && canvas.clientWidth > 0) {
+    // A phone turned on its side is a new window, and the ship is put back in it.
+    const was = wide;
+    wide = canvas.clientWidth;
+    const turned = was > 0 && wide > 0 && Math.max(was / wide, wide / was) > 1.4;
+    if ((!fitted || turned) && canvas.clientWidth > 0) {
       fitted = true;
       fit();
     } else {

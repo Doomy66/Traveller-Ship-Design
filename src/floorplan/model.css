@@ -54,3 +54,10 @@
   .md { grid-template-columns: none; grid-template-rows: minmax(0, 1fr) 200px; }
   .md-side { border-left: 0; border-top: 1px solid var(--line); }
 }
+
+/* On a phone the controls go under the model. */
+@media screen and (max-width: 760px), screen and (max-width: 1100px) and (pointer: coarse), screen and (max-width: 1100px) and (max-height: 480px) {
+  body.at-model:not(.at-landing) { display: block; height: auto; }
+  .md { grid-template: max(58vh, 300px) auto / minmax(0, 1fr); height: auto; }
+  .md-side { border-left: 0; border-top: 1px solid var(--line); }
+}

@@ -456,6 +456,44 @@ ul.problems .note .tag { background: var(--note); color: #14161a; }
 @media (max-width: 860px) {
   .step-body { grid-template-columns: max-content max-content minmax(0, 1fr); padding-left: 18px; }
 }
+/* A phone. The form comes first and the sheet under it, and the page scrolls as one. */
+@media screen and (max-width: 760px), screen and (max-width: 1100px) and (pointer: coarse), screen and (max-width: 1100px) and (max-height: 480px) {
+  .bar { flex-wrap: wrap; gap: 8px; padding: 8px 12px; }
+  .bar .spacer, .bar .where:empty, .bar .saved:empty { display: none; }
+  .ship-name { flex: 1; max-width: none; min-width: 0; }
+  .views { flex: 1 0 100%; order: 1; }
+  .views button { flex: 1; white-space: nowrap; }
+  .bar .examples { order: 2; flex: 1 1 100%; min-width: 0; }
+  .bar > button:not(.bar-home) { order: 3; flex: 1 0 auto; }
+
+  /* Room for a thumb. A control under 16 pixels makes an iPhone zoom in on it. */
+  button, select, input, textarea.notes { font-size: 16px; }
+  button, select, input:not([type="checkbox"]):not([type="range"]) { min-height: 38px; }
+  input[type="checkbox"] { width: 20px; height: 20px; }
+
+  .layout { display: block; height: auto; }
+  .panel { overflow: visible; padding: 10px 12px; }
+  .panel-form { border-right: 0; border-bottom: 1px solid var(--line); }
+  .panel-sheet { max-width: none; }
+
+  .step > summary { padding: 11px 2px; font-size: 15px; }
+  .step-body { grid-template-columns: minmax(0, max-content) minmax(0, 1fr); gap: 8px; padding-left: 4px; }
+  .field-name { padding-left: 0; font-size: 13px; }
+  .field > select { max-width: 100%; }
+  .field > input.text { width: 100%; }
+  .check { grid-column: 1 / -1; min-height: 34px; padding-left: 0; }
+  .row-fields .field { min-width: 0; max-width: 100%; }
+  .row-fields .field > select { max-width: 100%; }
+  .row-fields .check { flex: 1 1 100%; }
+  .list-editor, .list-adds { min-width: 0; max-width: 100%; }
+  .list-adds select { max-width: 100%; }
+  table.components { width: 100%; }
+  table.components tbody th { white-space: normal; }
+  table.components td:not(.num) { overflow-wrap: anywhere; }
+
+  /* The floor plan is as tall as it needs, and scrolls. */
+  body.at-plan:not(.at-landing) { display: block; height: auto; overflow: visible; }
+}
 
 @media print {
   :root { color-scheme: light; }

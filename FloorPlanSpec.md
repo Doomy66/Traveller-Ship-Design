@@ -232,6 +232,8 @@ A ship that cannot be laid out to the shape asked for, such as a fighter with to
 
 10.12.3 **Straighten** turns the steps up a slope into one line: half of each step that stands out comes off and half of each that goes in is filled, so the floor comes to the same but for half a step at an end. In the Deck menu it does the deck's own outline, and over a selected room that room's, whose neighbours give and take. Steps are in and out by turns, all alike: three corners or more, one, two or three squares each way, for 45 degrees, and four or more, one by two or two by four, for two to one. A corner with a door on it is left as it is.
 
+10.13 **By touch.** On a phone or tablet the deck comes first, with the components and the pieces under it, and choosing from either goes back up to the deck. One finger does what the mouse does, and with Select on empty deck it moves the view; two move the view and zoom, dropping whatever the first had begun. A piece is put down where the finger lifts. Undo and Redo stay in reach however far the tools are scrolled.
+
 ## 11. Open questions
 
 These were settled by default when the first version was built, and any of them can be revisited.

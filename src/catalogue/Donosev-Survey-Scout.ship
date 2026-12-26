@@ -3674,6 +3674,20 @@
         "y": 51,
         "edge": "w",
         "length": 3
+      },
+      {
+        "kind": "door",
+        "edge": "w",
+        "deck": 0,
+        "x": 16,
+        "y": 55
+      },
+      {
+        "kind": "door",
+        "edge": "w",
+        "deck": 0,
+        "x": 18,
+        "y": 55
       }
     ],
     "tiles": [],

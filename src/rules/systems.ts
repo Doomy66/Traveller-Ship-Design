@@ -58,6 +58,12 @@ export interface PerTonSystemRule {
   readonly powerPerTon?: number;
   /** Power drawn whatever the size, where the book gives a flat figure. */
   readonly power?: number;
+  /** Power for every so many tons or part of them. */
+  readonly powerPerBlock?: { readonly tons: number; readonly power: number };
+  /** Tons of it that take one hand to work. ShipSpec 4.16.5.1. */
+  readonly tonsPerCrew?: number;
+  /** Tons a ton of it turns out in a day. */
+  readonly outputPerTon?: number;
   readonly minTons?: number;
   readonly maxHullFraction?: number;
   /** Tons of it that make one place for a person. ShipSpec 4.12.4. */
@@ -141,7 +147,11 @@ export type FlatSystem =
   | "boobyTrappedAirlockAdvanced"
   | "wetBar"
   | "zeroGRoom"
-  | "endlessPool";
+  | "endlessPool"
+  // Space stations, page 67.
+  | "commsRelay10"
+  | "commsRelay12"
+  | "commsRelay13";
 
 export const FLAT_SYSTEMS: Readonly<Record<FlatSystem, FlatSystemRule>> = {
   cargoScoop: { kind: "flat", label: "Cargo Scoop", page: 53, tons: 2, cost: 0.5, group: "Cargo" },
@@ -201,6 +211,11 @@ export const FLAT_SYSTEMS: Readonly<Record<FlatSystem, FlatSystemRule>> = {
   wetBar: { kind: "flat", label: "Wet Bar", page: 61, tons: 0, cost: 0.002, group: "Common areas" },
   zeroGRoom: { kind: "flat", label: "Zero-G Room", page: 61, tons: 0, cost: 0.05, group: "Common areas" },
   endlessPool: { kind: "flat", label: "Endless Pool", page: 61, tons: 2, cost: 0.05, group: "Common areas" },
+
+  // Any ship may be fitted with these if the Referee agrees, but they are a station's. ShipSpec 4.16.6.
+  commsRelay10: { kind: "flat", label: "Deep-Space Communications Relay", page: 67, tl: 10, tons: 500, cost: 50, group: "Space station" },
+  commsRelay12: { kind: "flat", label: "Deep-Space Communications Relay (TL12)", page: 67, tl: 12, tons: 250, cost: 100, group: "Space station" },
+  commsRelay13: { kind: "flat", label: "Deep-Space Communications Relay (TL13)", page: 67, tl: 13, tons: 150, cost: 150, group: "Space station" },
 };
 
 export type PerTonSystem =
@@ -260,7 +275,28 @@ export type PerTonSystem =
   | "hotTub"
   | "swimmingPool"
   | "theatre"
-  | "advancedTheatre";
+  | "advancedTheatre"
+  // Space stations, pages 67-70.
+  | "residentialLow"
+  | "residentialMedium"
+  | "residentialHigh"
+  | "residentialLuxury"
+  | "commercialZone"
+  | "dockingFacility"
+  | "fuelRefinery7"
+  | "fuelRefinery10"
+  | "fuelRefinery13"
+  | "refinedFuelTank"
+  | "manufacturingBasic"
+  | "manufacturingAdvanced"
+  | "manufacturingSpecialist"
+  | "manufacturingAgricultural"
+  | "mineralRefinery7"
+  | "mineralRefinery10"
+  | "mineralRefinery13"
+  | "smelter"
+  | "shipyard"
+  | "jumpShipyard";
 
 export const PER_TON_SYSTEMS: Readonly<Record<PerTonSystem, PerTonSystemRule>> = {
   /** Sized at ARMOURED_BULKHEAD_FRACTION of whatever it protects. */
@@ -330,6 +366,28 @@ export const PER_TON_SYSTEMS: Readonly<Record<PerTonSystem, PerTonSystemRule>> =
   swimmingPool: { kind: "perTon", label: "Swimming Pool", page: 61, costPerTon: 0.02, minTons: 4, group: "Common areas" },
   theatre: { kind: "perTon", label: "Theatre", page: 61, costPerTon: 0.1, minTons: 8, group: "Common areas" },
   advancedTheatre: { kind: "perTon", label: "Advanced Theatre", page: 61, costPerTon: 0.2, minTons: 8, group: "Common areas" },
+
+  // A station's, or a ship's if the Referee agrees. ShipSpec 4.16.6.
+  residentialLow: { kind: "perTon", label: "Residential Zone (Low)", page: 67, costPerTon: 0.05, tonsPerBerth: 2, powerPerBlock: { tons: 100, power: 1 }, group: "Space station" },
+  residentialMedium: { kind: "perTon", label: "Residential Zone (Medium)", page: 67, costPerTon: 0.1, tonsPerBerth: 4, powerPerBlock: { tons: 100, power: 2 }, group: "Space station" },
+  residentialHigh: { kind: "perTon", label: "Residential Zone (High)", page: 67, costPerTon: 0.25, tonsPerBerth: 6, powerPerBlock: { tons: 100, power: 3 }, group: "Space station" },
+  residentialLuxury: { kind: "perTon", label: "Residential Zone (Luxury)", page: 67, costPerTon: 0.75, tonsPerBerth: 10, powerPerBlock: { tons: 100, power: 5 }, group: "Space station" },
+  commercialZone: { kind: "perTon", label: "Commercial Zone", page: 67, costPerTon: 0.2, powerPerBlock: { tons: 200, power: 1 }, group: "Space station" },
+  dockingFacility: { kind: "perTon", label: "Docking Facility", page: 68, costPerTon: 0.25, tonsPerCrew: 100, group: "Space station" },
+  fuelRefinery7: { kind: "perTon", label: "Fuel Refinery (TL7)", page: 69, tl: 7, costPerTon: 0.1, powerPerTon: 2, tonsPerCrew: 50, outputPerTon: 10, group: "Space station" },
+  fuelRefinery10: { kind: "perTon", label: "Fuel Refinery (TL10)", page: 69, tl: 10, costPerTon: 1, powerPerTon: 1, tonsPerCrew: 100, outputPerTon: 12, group: "Space station" },
+  fuelRefinery13: { kind: "perTon", label: "Fuel Refinery (TL13)", page: 69, tl: 13, costPerTon: 0.5, powerPerTon: 1, tonsPerCrew: 500, outputPerTon: 15, group: "Space station" },
+  refinedFuelTank: { kind: "perTon", label: "Refined Fuel Tank", page: 68, costPerTon: 0.05, group: "Space station" },
+  manufacturingBasic: { kind: "perTon", label: "Manufacturing Plant (Basic)", page: 69, tl: 7, costPerTon: 0.2, powerPerTon: 1, tonsPerCrew: 5, outputPerTon: 1 / 10, group: "Space station" },
+  manufacturingAdvanced: { kind: "perTon", label: "Manufacturing Plant (Advanced)", page: 69, tl: 10, costPerTon: 0.4, powerPerTon: 2, tonsPerCrew: 2, outputPerTon: 1 / 25, group: "Space station" },
+  manufacturingSpecialist: { kind: "perTon", label: "Manufacturing Plant (Specialist)", page: 69, tl: 9, costPerTon: 1, powerPerTon: 2, tonsPerCrew: 3, outputPerTon: 1 / 50, group: "Space station" },
+  manufacturingAgricultural: { kind: "perTon", label: "Manufacturing Plant (Agricultural)", page: 69, tl: 8, costPerTon: 0.5, powerPerTon: 1, tonsPerCrew: 10, outputPerTon: 1 / 20, group: "Space station" },
+  mineralRefinery7: { kind: "perTon", label: "Mineral Refinery (TL7)", page: 70, tl: 7, costPerTon: 0.5, powerPerTon: 5, tonsPerCrew: 10, outputPerTon: 0.5, group: "Space station" },
+  mineralRefinery10: { kind: "perTon", label: "Mineral Refinery (TL10)", page: 70, tl: 10, costPerTon: 1, powerPerTon: 2, tonsPerCrew: 20, outputPerTon: 1, group: "Space station" },
+  mineralRefinery13: { kind: "perTon", label: "Mineral Refinery (TL13)", page: 70, tl: 13, costPerTon: 2, powerPerTon: 1, tonsPerCrew: 50, outputPerTon: 2, group: "Space station" },
+  smelter: { kind: "perTon", label: "Smelter", page: 70, costPerTon: 0.5, powerPerTon: 1, group: "Space station" },
+  shipyard: { kind: "perTon", label: "Shipyard", page: 70, costPerTon: 0.5, powerPerTon: 1, tonsPerCrew: 10, group: "Space station" },
+  jumpShipyard: { kind: "perTon", label: "Shipyard (jump ships)", page: 70, costPerTon: 0.75, powerPerTon: 1, tonsPerCrew: 10, group: "Space station" },
 };
 
 export type PerHullTonSystem = "holographicHull";
@@ -337,6 +395,10 @@ export type PerHullTonSystem = "holographicHull";
 export const PER_HULL_TON_SYSTEMS: Readonly<Record<PerHullTonSystem, PerHullTonSystemRule>> = {
   holographicHull: { kind: "perHullTon", label: "Holographic Hull", page: 59, tl: 10, costPerHullTon: 0.1, hullTonsPerPower: 2, group: "External" },
 };
+
+/** Residential zones, which house a station's people. */
+export const RESIDENTIAL_ZONES: readonly PerTonSystem[] = ["residentialLow", "residentialMedium", "residentialHigh", "residentialLuxury"];
+export const SHIPYARDS: readonly PerTonSystem[] = ["shipyard", "jumpShipyard"];
 
 /** Fuel Scoops, page 50: free on a streamlined hull, otherwise this, and no tons. */
 export const FUEL_SCOOPS = { label: "Fuel Scoops", page: 50, cost: 1 } as const;

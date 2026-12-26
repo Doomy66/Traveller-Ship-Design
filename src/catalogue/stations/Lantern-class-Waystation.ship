@@ -1,0 +1,99 @@
+{
+  "name": "Lantern-class Waystation",
+  "tl": 12,
+  "station": true,
+  "standardDesign": true,
+  "notes": "A stopping place where the trade lanes run thin: refined fuel, a few shops, somewhere to sleep that is not the ship, and a hangar for anything up to 200 tons. Its turrets are there to make a pirate think twice. Fit for a class D starport.",
+  "hull": {
+    "tons": 2000,
+    "configuration": "dispersedStructure"
+  },
+  "manoeuvre": 0,
+  "powerPlant": {
+    "type": "fusion12",
+    "tons": 54,
+    "weeks": 12
+  },
+  "bridge": {
+    "kind": "standard"
+  },
+  "computer": {
+    "processing": 10
+  },
+  "sensors": "civilian",
+  "weapons": [
+    {
+      "kind": "turret",
+      "mount": "triple",
+      "weapons": [
+        "beamLaser",
+        "beamLaser",
+        "sandcaster"
+      ],
+      "quantity": 4
+    }
+  ],
+  "ordnance": [
+    {
+      "canister": "sand",
+      "count": 80
+    }
+  ],
+  "craft": [
+    {
+      "label": "Ship's Boat",
+      "tons": 30,
+      "cost": 8.028,
+      "kind": "smallCraft",
+      "berth": "dockingSpace",
+      "driveAndPlantTons": 3
+    }
+  ],
+  "systems": [
+    {
+      "perTon": "dockingFacility",
+      "tons": 600
+    },
+    {
+      "perTon": "fuelRefinery10",
+      "tons": 40
+    },
+    {
+      "perTon": "refinedFuelTank",
+      "tons": 400
+    },
+    {
+      "perTon": "commercialZone",
+      "tons": 120
+    },
+    {
+      "perTon": "residentialMedium",
+      "tons": 120
+    },
+    {
+      "perTon": "residentialHigh",
+      "tons": 60
+    },
+    {
+      "flat": "medicalBay"
+    },
+    {
+      "flat": "workshop",
+      "quantity": 2
+    },
+    {
+      "flat": "brig"
+    },
+    {
+      "flat": "armoury"
+    }
+  ],
+  "staterooms": 16,
+  "commonAreaTons": 122,
+  "software": [
+    {
+      "software": "library"
+    }
+  ],
+  "version": 1
+}

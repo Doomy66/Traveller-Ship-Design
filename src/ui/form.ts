@@ -221,6 +221,16 @@ function joined(parts: readonly (string | undefined)[], ifEmpty: string): string
 
 // ------------------------------------------------------------------ the ship
 
+/** What has to change in a ship for it to be a station: no streamlining, no cockpit, and no more than Thrust 0. */
+function stationFrom(d: Design): Partial<Design> {
+  return {
+    station: true,
+    ...(d.hull.configuration === "streamlined" ? { hull: { ...d.hull, configuration: "dispersedStructure" as const } } : {}),
+    ...(d.manoeuvre === undefined ? {} : { manoeuvre: typeof d.manoeuvre === "number" ? 0 : { ...d.manoeuvre, thrust: 0 } }),
+    ...(d.bridge.kind === "standard" || d.bridge.kind === "smaller" ? {} : { bridge: { ...d.bridge, kind: "standard" as const } }),
+  };
+}
+
 function ship(host: FormHost): Element {
   const d = host.design;
   const precis = joined([
@@ -229,7 +239,8 @@ function ship(host: FormHost): Element {
     d.military === true ? "military" : "commercial",
     d.automation === undefined ? undefined : AUTOMATION[d.automation].label.toLowerCase(),
   ], "");
-  return step("ship", "", "The ship", precis, [[
+  const station = d.station === true;
+  return step("ship", "", station ? "The station" : "The ship", precis, [[
     labelled("Name", text(d.name, (name) => host.rebuild({ name }))),
     labelled("Tech Level", number(d.tl, (tl) => host.rebuild({ tl: tl ?? 12 }), { min: 1, max: 21, step: 1 }),
       "The shipyard's Tech Level, which caps every component."),
@@ -238,6 +249,8 @@ function ship(host: FormHost): Element {
       "A design already in production: a tenth off everything but fuel and ammunition."),
     check(d.military === true, "Military crewing", (military) => host.rebuild({ military }),
       "Read the military column of the Crew Requirements table."),
+    check(station, "Space station", (on) => host.rebuild(on ? stationFrom(host.design) : { station: undefined }),
+      "Built by the space station rules: a control centre for a bridge, a drive only to hold its orbit, its own crew, and docking, shipyards and zones to live and trade in."),
   ], [
     labelled("Automation", select(d.automation ?? "standard", optionsOf(AUTOMATION), (v) =>
       host.rebuild({ automation: v === "standard" ? undefined : v as AutomationLevel })),
@@ -356,8 +369,9 @@ function drives(host: FormHost): Element {
   const setB = (patch: Partial<ReactionChoice>, how: "update" | "rebuild" = "rebuild") =>
     host[how]({ highBurnThruster: { thrust: 0, hours: 1, ...host.design.highBurnThruster, ...patch } });
 
+  const station = d.station === true;
   const precis = joined([
-    m === undefined ? undefined : `Thrust ${m.thrust}`,
+    m === undefined ? undefined : station && m.thrust === 0 ? "holds its orbit" : `Thrust ${m.thrust}`,
     j === undefined ? undefined : `Jump ${j.rating}`,
     r === undefined ? undefined : `Reaction ${r.thrust}`,
     b === undefined ? undefined : `high-burn ${b.thrust}`,
@@ -365,9 +379,13 @@ function drives(host: FormHost): Element {
 
   return step("drives", "2", "Install drives", precis, [
     [
-      labelled("Thrust", number(m?.thrust, (thrust) =>
-        gone(thrust) ? host.rebuild({ manoeuvre: undefined }) : setM({ thrust: thrust! }),
-        { min: 0, max: 11, step: 1 }), "The manoeuvre drive. Zero or empty for none."),
+      // Thrust 0 is the only drive a station has, and for a ship nought is none.
+      station && (m === undefined || m.thrust === 0)
+        ? check(m !== undefined, "Holds its own orbit", (on) => on ? setM({ thrust: 0 }) : host.rebuild({ manoeuvre: undefined }),
+          "A manoeuvre drive of Thrust 0. Without one a tug has to put the station back from time to time.")
+        : labelled("Thrust", number(m?.thrust, (thrust) =>
+          gone(thrust) ? host.rebuild({ manoeuvre: undefined }) : setM({ thrust: thrust! }),
+          { min: 0, max: 11, step: 1 }), "The manoeuvre drive. Zero or empty for none."),
       m === undefined ? null : labelled("Sized for", number(m.sizedForTons, (sizedForTons) =>
         setM({ sizedForTons }, "update"), { min: 5, step: 1, placeholder: "hull" }),
         "Tons the drive is built to move, where that is not the hull's own."),
@@ -450,24 +468,29 @@ const BRIDGE_KINDS: Record<string, string> = {
 function bridge(host: FormHost): Element {
   const b = host.design.bridge;
   const set = into(host, "bridge");
+  const station = host.design.station === true;
   const precis = joined([
     BRIDGE_KINDS[b.kind],
-    b.command === true ? "command" : undefined,
+    b.command === true ? (station ? "command and control" : "command") : undefined,
     b.holographic === true ? "holographic" : undefined,
     b.detachable === true ? "detachable" : undefined,
   ], "");
-  return step("bridge", "5", "Install bridge", precis, [
+  return step("bridge", "5", station ? "Install control centre" : "Install bridge", precis, [
     [
       labelled("Kind", select(b.kind, [
         { value: "standard", label: "Standard" },
         { value: "smaller", label: "Smaller, DM-1 and half price" },
-        { value: "cockpit", label: "Cockpit" },
-        { value: "dualCockpit", label: "Dual cockpit" },
+        ...(station && b.kind !== "cockpit" && b.kind !== "dualCockpit" ? [] : [
+          { value: "cockpit", label: "Cockpit" },
+          { value: "dualCockpit", label: "Dual cockpit" },
+        ]),
       ], (v) => set({ kind: v as typeof b.kind }))),
     ],
     [
-      check(b.command === true, "Command", (command) => set({ command }),
-        "For a ship leading a squadron. Forty tons and MCr30, over 5,000 tons only."),
+      check(b.command === true, station ? "Command and control" : "Command", (command) => set({ command }),
+        station
+          ? "For a military station that commands fleets across the system. Twice the price."
+          : "For a ship leading a squadron. Forty tons and MCr30, over 5,000 tons only."),
       check(b.holographic === true, "Holographic", (holographic) => set({ holographic }),
         "A quarter again on the bridge, and DM+2 on initiative."),
       check(b.detachable === true, "Detachable", (detachable) => set({ detachable }),
@@ -786,7 +809,7 @@ interface CatalogueEntry extends Option {
   readonly group: string;
 }
 
-function catalogue(): CatalogueEntry[] {
+function catalogue(station: boolean): CatalogueEntry[] {
   const entries: CatalogueEntry[] = [
     ...Object.entries(FLAT_SYSTEMS).map(([key, rule]) => ({
       value: `flat:${key}`, label: rule.label, group: rule.group,
@@ -803,8 +826,10 @@ function catalogue(): CatalogueEntry[] {
   ];
   const order = [
     "Structure", "Power", "Drives", "Fuel", "Accommodation", "Bridge", "Cargo",
-    "Drones", "Sensors", "External", "Internal", "Common areas", "Anything else",
+    "Drones", "Sensors", "External", "Internal", "Common areas", "Space station", "Anything else",
   ];
+  // What a station is for heads its own list.
+  if (station) order.unshift(...order.splice(order.indexOf("Space station"), 1));
   return entries.sort((a, b) =>
     order.indexOf(a.group) - order.indexOf(b.group) || a.label.localeCompare(b.label));
 }
@@ -836,7 +861,7 @@ function systems(host: FormHost): Element {
   const replace = (i: number, entry: SystemChoice, how: "update" | "rebuild" = "rebuild") =>
     set(live().map((e, k) => (k === i ? entry : e)), how);
   const at = (i: number) => live()[i] as SystemChoice;
-  const options = catalogue();
+  const options = catalogue(host.design.station === true);
 
   const rows = live().map((choice, i) => {
     const parts: (Element | null)[] = [

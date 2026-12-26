@@ -74,6 +74,15 @@ The carriers that buy them are repriced to match: the Hyperion's snubs, the Tern
 | Gremlin Strike Boat | Gremlin-Strike-Boat.ship | Steve Burrows, made in the Traveller Ship Designer | Mongoose 2e | Own design: an 800-ton TL12 military raider for interdiction and anti-piracy, jump 3 and thrust 6, crystaliron 10, with an ion cannon to disable prizes and a fusion barbette, a breaching tube and barracks for a boarding party of 12 marines, and 99 tons of hold for plunder. Its two-deck floor plan comes with it. |
 | Swan | Swan.ship | Steve Burrows, made in the Traveller Ship Designer | Mongoose 2e | Own design: an 800-ton TL12 jump-3 merchant with over 230 tons of hold, staterooms to spare for passengers and ten low berths, crystaliron 2 and four double turrets of a beam laser and a sandcaster. The Gremlin Strike Boat was converted from it. Its two-deck floor plan comes with it. |
 
+## Stations
+
+In `stations/`, apart from the ships, so that whatever reads the catalogue for things that fly does not find them.
+
+| Station | File | Source | Edition | Notes |
+|---|---|---|---|---|
+| Lantern-class Waystation | Lantern-class-Waystation.ship | Made for this catalogue | Mongoose 2e | Own design: 2,000 tons, fit for a class D starport. |
+| Meridian-class Highport | Meridian-class-Highport.ship | Made for this catalogue | Mongoose 2e | Own design: 12,000 tons, fit for a class C starport. |
+
 ## Assumed craft prices
 
 The 20-ton launch (MCr3.6), 20-ton gig (MCr5.5), 95-ton shuttle (MCr25) and 400-ton fuel shuttle (MCr90) have no design here, and their prices are assumed. The Hyperion's snub fighters were assumed at MCr8 until the Snub was designed; they now cost its MCr6.66.

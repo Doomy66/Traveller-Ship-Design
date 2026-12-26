@@ -31,8 +31,11 @@ import {
   COMMON_AREA,
   CONCEALED_MANOEUVRE_DRIVE,
   CONSTRUCTION_DAYS_PER_MCR,
+  COMMAND_AND_CONTROL,
   CREW_ROLES,
   DERIVED_CREW,
+  DOCKING_FACILITY_FACTOR,
+  EXTERNAL_DOCKING_FACTOR,
   DETACHABLE_BRIDGE,
   DOCKING_SPACE_FACTOR,
   EMERGENCY_LOW_BERTH,
@@ -86,8 +89,11 @@ import {
   REACTION_DRIVES,
   REACTION_FUEL_PER_THRUST_HOUR,
   REACTION_FUEL_THRUST_0_PER_HOUR,
+  RESIDENTIAL_ZONES,
   SCREENS,
   SENSORS,
+  SHIPYARDS,
+  SHIPYARD_FACTOR,
   SMALLER_BRIDGE_COST_FACTOR,
   SMALLER_BRIDGE_DM,
   SOLAR_COATING_AWKWARD_HULL_FACTOR,
@@ -99,7 +105,14 @@ import {
   SPINAL_TONS_PER_HARDPOINT,
   SPINAL_WEAPONS,
   STANDARD_DESIGN_FACTOR,
+  SMELTER_ORE_PER_TON,
+  SMELTER_YIELD,
+  STARPORTS,
   STATEROOM,
+  STATION_COMMON_AREA_FRACTION,
+  STATION_CREW,
+  STATION_DRIVE,
+  STATION_TONS_PER_FREE_AIRLOCK,
   STEALTH_TYPES,
   TONS_PER_FREE_AIRLOCK,
   TONS_PER_HARDPOINT,
@@ -115,6 +128,8 @@ import {
   cargoCraneTons,
   computerRule,
   constructionTimeFactor,
+  controlCentreCost,
+  controlCentreTons,
   crewReductionMultiplier,
   customise,
   detachableBridgeMinimum,
@@ -125,11 +140,12 @@ import {
   ramscoopTons,
   repairDroneTons,
   smallerBridgeTons,
+  smallerControlCentreTons,
   softwareRule,
   spinalImprovement,
   standardBridgeTons,
 } from "../rules/index";
-import type { CrewInputs, CrewRole, Customised, PerTonSystem, TraitCategory } from "../rules/index";
+import type { CrewInputs, CrewRole, Customised, PerTonSystem, SensorGrade, StarportClass, TraitCategory } from "../rules/index";
 import type { Customisation, Design } from "./design";
 
 /** A line of the sheet. ShipSpec 5.2. */
@@ -179,6 +195,24 @@ export interface Problem {
   readonly message: string;
   /** The ShipSpec clause the rule is in. */
   readonly clause: string;
+}
+
+/** What a space station does, over and above what a ship is. ShipSpec 4.16.7. */
+export interface StationFigures {
+  /** Tons of ships that can be docked at once, outside and in. */
+  readonly docking: { readonly outside: number; readonly inside: number };
+  /** Tons of ships that can be building at once, and the best jump drive the yard can fit. */
+  readonly shipyard?: { readonly tons: number; readonly jump: number };
+  /** People the residential zones have room for. */
+  readonly residents: number;
+  /** Tons a day of whatever is made aboard, by what it is. */
+  readonly output: readonly { readonly label: string; readonly tons: number }[];
+  /** The best class of starport its facilities are fit for. */
+  readonly starport: StarportClass;
+  /** Cr, times a die, for a berth at a starport of that class. */
+  readonly berthing: number;
+  /** The class above, and what is wanting for it. */
+  readonly next?: { readonly class: StarportClass; readonly wants: readonly string[] };
 }
 
 export interface Sheet {
@@ -237,6 +271,8 @@ export interface Sheet {
     /** Processing as Jump Control sees it, so with /bis counted. */
     readonly jumpProcessing: number;
   };
+  /** Only on a space station. */
+  readonly station?: StationFigures;
   readonly problems: readonly Problem[];
 }
 
@@ -266,6 +302,8 @@ export function sheet(design: Design): Sheet {
   const config = HULL_CONFIGURATIONS[design.hull.configuration];
   const specialised = design.hull.specialised ?? [];
   const isPlanetoid = config.usable !== undefined;
+  // A space station is a ship but for what the chapter on them says. ShipSpec 4.16.
+  const station = design.station === true;
   const usableTons = isPlanetoid ? hullTons * (config.usable ?? 1) : hullTons;
 
   // Step 1: the hull. ShipSpec 4.1.
@@ -273,6 +311,8 @@ export function sheet(design: Design): Sheet {
   if (design.jump !== undefined && hullTons < MIN_JUMP_HULL_TONS) {
     fail(`A jump drive needs a hull of at least ${MIN_JUMP_HULL_TONS} tons.`, "4.1.1");
   }
+
+  if (station && config.streamlined === "yes") fail("A space station cannot be streamlined.", "4.16.1");
 
   const specialisedCost = specialised.reduce((sum, key) => sum + SPECIALISED_HULLS[key].cost, 0);
   const specialisedHullPoints = specialised.reduce((sum, key) => sum + SPECIALISED_HULLS[key].hullPoints, 0);
@@ -291,7 +331,7 @@ export function sheet(design: Design): Sheet {
   if (military && hullTons <= MILITARY_HULL_MIN_TONS) {
     fail(`A military hull needs more than ${MILITARY_HULL_MIN_TONS.toLocaleString()} tons.`, "4.1.4");
   }
-  if (specialised.includes("nonGravity") && hullTons > NON_GRAVITY_MAX_TONS) {
+  if (!station && specialised.includes("nonGravity") && hullTons > NON_GRAVITY_MAX_TONS) {
     fail(`A non-gravity hull is limited to ${NON_GRAVITY_MAX_TONS.toLocaleString()} tons.`, "4.1.4");
   }
 
@@ -422,7 +462,10 @@ export function sheet(design: Design): Sheet {
       if (design.tl < custom.tlRequired) fail(`Thrust ${rule.rating} here is TL${custom.tlRequired}.`, "4.3.1");
       // Cost follows the original size; tonnage follows the modified one. Page 72.
       const concealed = manoeuvre.concealed === true;
-      const base = (manoeuvre.sizedForTons ?? hullTons) * rule.hullFraction;
+      // A station has a drive of its own, only to hold its orbit. ShipSpec 4.16.2.
+      const keeping = station && rule.rating === 0;
+      if (station && !keeping) warn(`A space station takes a drive of Thrust 0, not ${rule.rating}.`, "4.16.2");
+      const base = (manoeuvre.sizedForTons ?? hullTons) * (keeping ? STATION_DRIVE.hullFraction : rule.hullFraction);
       const t = base * custom.tonnage * (concealed ? 1 + CONCEALED_MANOEUVRE_DRIVE.tonnage : 1);
       if (concealed) {
         note(
@@ -433,7 +476,7 @@ export function sheet(design: Design): Sheet {
       driveTons += t;
       manoeuvrePower =
         (rule.rating === 0
-          ? hullTons * MANOEUVRE_POWER_THRUST_0
+          ? hullTons * (keeping ? STATION_DRIVE.powerPerHullTon : MANOEUVRE_POWER_THRUST_0)
           : hullTons * MANOEUVRE_POWER_PER_THRUST * rule.rating) * custom.power;
       lines.push({
         key: "manoeuvre",
@@ -441,9 +484,12 @@ export function sheet(design: Design): Sheet {
         section: "M-Drive",
         label: `${concealed ? `${CONCEALED_MANOEUVRE_DRIVE.label} ` : ""}Thrust ${rule.rating}${manoeuvre.sizedForTons === undefined ? "" : ` (${manoeuvre.sizedForTons} tons)`}${custom.label === "" ? "" : ` (${custom.label})`}`,
         tons: tons(t),
-        cost: cr(base * MANOEUVRE_COST_PER_TON * custom.cost * (concealed ? 1 + CONCEALED_MANOEUVRE_DRIVE.cost : 1)),
+        cost: cr(base * (keeping ? STATION_DRIVE.costPerTon : MANOEUVRE_COST_PER_TON) * custom.cost * (concealed ? 1 + CONCEALED_MANOEUVRE_DRIVE.cost : 1)),
       });
     }
+  }
+  if (station && manoeuvre === undefined && design.reaction === undefined) {
+    note("With no drive to hold its orbit, the station needs a tug from time to time.", "4.16.2");
   }
   if (design.reaction !== undefined) {
     const rule = driveRating(REACTION_DRIVES, design.reaction.thrust);
@@ -589,6 +635,7 @@ export function sheet(design: Design): Sheet {
   let bridgeTons: number;
   let bridgeCostTotal: number;
   let bridgeLabel: string;
+  if (station && cockpit) fail("A space station has a control centre, not a cockpit.", "4.16.3");
   if (cockpit) {
     const rule = COCKPITS[design.bridge.kind as keyof typeof COCKPITS];
     if (hullTons > 50) fail("A cockpit is only for a hull of 50 tons or less.", "4.6.4");
@@ -597,10 +644,12 @@ export function sheet(design: Design): Sheet {
     bridgeLabel = rule.label;
   } else {
     const smaller = design.bridge.kind === "smaller";
-    bridgeTons = smaller ? smallerBridgeTons(hullTons) : standardBridgeTons(hullTons);
-    bridgeCostTotal = bridgeCost(hullTons) * (smaller ? SMALLER_BRIDGE_COST_FACTOR : 1);
-    bridgeLabel = smaller ? "Bridge (smaller)" : "Bridge";
-    if (smaller) note(`A smaller bridge is DM${SMALLER_BRIDGE_DM} to ship operations.`, "6.4");
+    bridgeTons = station
+      ? (smaller ? smallerControlCentreTons(hullTons) : controlCentreTons(hullTons))
+      : (smaller ? smallerBridgeTons(hullTons) : standardBridgeTons(hullTons));
+    bridgeCostTotal = (station ? controlCentreCost(hullTons) : bridgeCost(hullTons)) * (smaller ? SMALLER_BRIDGE_COST_FACTOR : 1);
+    bridgeLabel = `${station ? (design.bridge.command === true ? "Command and Control Centre" : "Control Centre") : "Bridge"}${smaller ? " (smaller)" : ""}`;
+    if (smaller) note(`A smaller ${station ? "control centre" : "bridge"} is DM${SMALLER_BRIDGE_DM} to ship operations.`, "6.4");
   }
   if (design.bridge.holographic === true) {
     if (design.tl < HOLOGRAPHIC_CONTROLS.tl) fail(`Holographic controls are TL${HOLOGRAPHIC_CONTROLS.tl}.`, "4.6.5");
@@ -613,7 +662,9 @@ export function sheet(design: Design): Sheet {
     bridgeCostTotal *= 1 + DETACHABLE_BRIDGE.costFactor;
     bridgeLabel += ", detachable";
   }
-  if (design.bridge.command === true) {
+  if (design.bridge.command === true && station) {
+    bridgeCostTotal *= COMMAND_AND_CONTROL.costFactor;
+  } else if (design.bridge.command === true) {
     if (hullTons <= COMMAND_BRIDGE.minHullTons) {
       fail(`A command bridge needs more than ${COMMAND_BRIDGE.minHullTons.toLocaleString()} tons.`, "4.6.3");
     }
@@ -621,7 +672,7 @@ export function sheet(design: Design): Sheet {
     bridgeCostTotal += COMMAND_BRIDGE.cost;
     bridgeLabel += ", command";
   }
-  lines.push({ key: "bridge", section: "Bridge", label: bridgeLabel, tons: tons(bridgeTons), cost: cr(bridgeCostTotal) });
+  lines.push({ key: "bridge", section: station ? "Control Centre" : "Bridge", label: bridgeLabel, tons: tons(bridgeTons), cost: cr(bridgeCostTotal) });
 
   // Step 6: the computer. ShipSpec 4.7.
   let processing = 0;
@@ -934,6 +985,11 @@ export function sheet(design: Design): Sheet {
   // Places for a person bought among the optional systems: a high or luxury
   // stateroom, barracks, cabin space. ShipSpec 4.12.4.
   let systemBerths = 0;
+  // Hands wanted by the systems themselves, and tons lived in. ShipSpec 4.16.4, 4.16.5.1.
+  let systemCrew = 0;
+  let lodgingTons = 0;
+  // Tons fitted of each kind sold by the ton, which is what a station's figures are read from.
+  const fitted = new Map<PerTonSystem, number>();
   for (const [at, choice] of (design.systems ?? []).entries()) {
     const key = `system:${at}`;
     if ("fuelScoops" in choice) {
@@ -952,7 +1008,10 @@ export function sheet(design: Design): Sheet {
       if (rule.tl !== undefined && design.tl < rule.tl) fail(`${rule.label} is TL${rule.tl}.`, "4.11.1");
       const count = (rule.units ?? 1) * quantity;
       const label = rule.units !== undefined || quantity > 1 ? `${rule.label} x${count}` : rule.label;
-      if (rule.accommodation === true) systemBerths += (rule.holds ?? 1) * quantity;
+      if (rule.accommodation === true) {
+        systemBerths += (rule.holds ?? 1) * quantity;
+        lodgingTons += rule.tons * quantity;
+      }
       const entryPower = (rule.power ?? 0) * quantity;
       if (entryPower > 0) systemPowerEntries.push({ label: rule.label, power: entryPower });
       lines.push({
@@ -988,8 +1047,16 @@ export function sheet(design: Design): Sheet {
         choice.perTon === "emergencyPowerSystem"
           ? plantBaseTons * plant.costPerTon * plantCustom.cost * EMERGENCY_POWER_FRACTION
           : systemTons * rule.costPerTon;
-      if (rule.tonsPerBerth !== undefined) systemBerths += Math.floor(systemTons / rule.tonsPerBerth);
-      const entryPower = (rule.powerPerTon ?? 0) * systemTons + (rule.power ?? 0);
+      if (rule.tonsPerBerth !== undefined) {
+        systemBerths += Math.floor(systemTons / rule.tonsPerBerth);
+        lodgingTons += systemTons;
+      }
+      fitted.set(choice.perTon, (fitted.get(choice.perTon) ?? 0) + systemTons);
+      if (rule.tonsPerCrew !== undefined) systemCrew += Math.ceil(systemTons / rule.tonsPerCrew);
+      const entryPower =
+        (rule.powerPerTon ?? 0) * systemTons +
+        (rule.power ?? 0) +
+        (rule.powerPerBlock === undefined ? 0 : Math.ceil(systemTons / rule.powerPerBlock.tons) * rule.powerPerBlock.power);
       if (entryPower > 0) systemPowerEntries.push({ label: rule.label, power: tons(entryPower) });
       const detail =
         choice.perTon === "fuelProcessor" ? ` (${systemTons * FUEL_PROCESSOR_TONS_PER_DAY} tons/day)` : "";
@@ -1156,8 +1223,14 @@ export function sheet(design: Design): Sheet {
       cost: cr(commonAreaTons * COMMON_AREA.costPerTon),
     });
   }
-  const suggestedCommonArea = stateroomCount * STATEROOM.tons * COMMON_AREA.suggestedFractionOfStaterooms;
-  if (stateroomCount > 0 && commonAreaTons < suggestedCommonArea) {
+  // A station wants half of everything lived in, zones and all. ShipSpec 4.16.4.
+  if (!station && [...fitted.keys()].some((key) => PER_TON_SYSTEMS[key].group === "Space station")) {
+    note("Some of what is aboard is meant for a space station: a ship may have it if the Referee agrees.", "4.16.6");
+  }
+  const suggestedCommonArea = station
+    ? (stateroomCount * STATEROOM.tons + lodgingTons) * STATION_COMMON_AREA_FRACTION
+    : stateroomCount * STATEROOM.tons * COMMON_AREA.suggestedFractionOfStaterooms;
+  if (suggestedCommonArea > 0 && commonAreaTons < suggestedCommonArea) {
     note(
       `Common areas are ${tons(commonAreaTons)} tons against the ${tons(suggestedCommonArea)} the book suggests.`,
       "6.4",
@@ -1234,7 +1307,7 @@ export function sheet(design: Design): Sheet {
   const crew: CrewEntry[] = [];
   const passengers = design.passengers ?? { high: 0, middle: 0, low: 0 };
   const marines = design.marines ?? 0;
-  const isSmallCraft = hullTons <= 100 && jump === undefined;
+  const isSmallCraft = !station && hullTons <= 100 && jump === undefined;
   const column = design.military === true ? "military" : "commercial";
   if (isSmallCraft) {
     crew.push({ role: "pilot", label: CREW_ROLES.pilot.label, count: 1, salary: CREW_ROLES.pilot.salary });
@@ -1249,6 +1322,8 @@ export function sheet(design: Design): Sheet {
       hasJump: jump !== undefined,
       driveAndPlantTons: driveTons + plantTons + craftTons,
       smallCraft,
+      craftTons: (design.craft ?? []).reduce((sum, entry) => sum + (entry.kind === "smallCraft" ? entry.tons * (entry.quantity ?? 1) : 0), 0),
+      systemCrew,
       ...armed,
       highPassengers: passengers.high,
       middlePassengers: passengers.middle,
@@ -1257,7 +1332,7 @@ export function sheet(design: Design): Sheet {
     const roles = (Object.keys(CREW_ROLES) as CrewRole[]).filter((role) => role !== "medic" && role !== "officer");
     const counts = roles.map((role) => {
       const rule = CREW_ROLES[role];
-      const raw = rule[column](inputs);
+      const raw = ((station ? STATION_CREW[role] : undefined) ?? rule)[column](inputs);
       return rule.reducible ? Math.ceil(raw * reduction) : raw;
     });
     // Automation reaches the jobs the large-ship cut does, scaled as one body
@@ -1324,7 +1399,7 @@ export function sheet(design: Design): Sheet {
   // boats and shuttles no staterooms. The line is 2.2's, under 100 tons with no
   // jump drive, not the crew table's, which takes in a 100-ton hull too: a
   // 100-ton yacht is somewhere people live. ShipSpec 6.2.2.
-  const livedAboard = hullTons >= 100 || jump !== undefined;
+  const livedAboard = station || hullTons >= 100 || jump !== undefined;
   const awake = crewTotal + passengers.high + passengers.middle + marines;
   if (livedAboard && berths < awake) {
     warn(`${berths} ${berths === 1 ? "berth" : "berths"} for ${awake} people awake aboard.`, "6.2");
@@ -1347,7 +1422,8 @@ export function sheet(design: Design): Sheet {
     warn(`${lowCapacity} low berths for ${passengers.low} low passengers.`, "6.2");
   }
 
-  const airlocks = cockpit || hullTons < TONS_PER_FREE_AIRLOCK ? 0 : Math.floor(hullTons / TONS_PER_FREE_AIRLOCK);
+  const tonsPerAirlock = station ? STATION_TONS_PER_FREE_AIRLOCK : TONS_PER_FREE_AIRLOCK;
+  const airlocks = cockpit || hullTons < tonsPerAirlock ? 0 : Math.floor(hullTons / tonsPerAirlock);
 
   return {
     name: design.name,
@@ -1389,6 +1465,71 @@ export function sheet(design: Design): Sheet {
       processing,
       jumpProcessing,
     },
+    ...(station ? { station: stationFigures(design, hullTons, sensorGrade, fitted) } : {}),
     problems,
+  };
+}
+
+/** What the station's fittings come to, and the starport they would make. ShipSpec 4.16.7. */
+function stationFigures(
+  design: Design,
+  hullTons: number,
+  sensors: SensorGrade,
+  fitted: ReadonlyMap<PerTonSystem, number>,
+): StationFigures {
+  const of = (...systems: readonly PerTonSystem[]) => systems.reduce((sum, key) => sum + (fitted.get(key) ?? 0), 0);
+  const made = (...systems: readonly PerTonSystem[]) =>
+    systems.reduce((sum, key) => sum + (fitted.get(key) ?? 0) * (PER_TON_SYSTEMS[key].outputPerTon ?? 0), 0);
+
+  const docking = { outside: hullTons * EXTERNAL_DOCKING_FACTOR, inside: tons(of("dockingFacility") / DOCKING_FACILITY_FACTOR) };
+  const fuel = made("fuelRefinery7", "fuelRefinery10", "fuelRefinery13") + of("fuelProcessor") * FUEL_PROCESSOR_TONS_PER_DAY;
+  const smelted = of("smelter") * SMELTER_ORE_PER_TON * SMELTER_YIELD;
+  const output = [
+    { label: "Refined fuel", tons: fuel },
+    { label: "Ore", tons: made("mineralRefinery7", "mineralRefinery10", "mineralRefinery13") },
+    { label: "Raw materials", tons: smelted },
+    { label: "Basic goods", tons: made("manufacturingBasic") },
+    { label: "Advanced goods", tons: made("manufacturingAdvanced") },
+    { label: "Specialist goods", tons: made("manufacturingSpecialist") },
+    { label: "Agricultural goods", tons: made("manufacturingAgricultural") },
+  ].filter((entry) => entry.tons > 0).map((entry) => ({ ...entry, tons: tons(entry.tons) }));
+
+  const yard = of(...SHIPYARDS);
+  const jumps = JUMP_DRIVES.filter((rule) => rule.tl <= design.tl).map((rule) => rule.rating);
+  const grades = Object.keys(SENSORS) as SensorGrade[];
+  const has = {
+    docking: docking.outside + docking.inside,
+    fuel,
+    commercial: of("commercialZone"),
+    residential: of(...RESIDENTIAL_ZONES),
+    shipyard: yard,
+  };
+  const wanting = STARPORTS.map((rule) => {
+    const wants: string[] = [];
+    if (rule.sensors !== undefined && grades.indexOf(sensors) < grades.indexOf(rule.sensors)) {
+      wants.push(`${SENSORS[rule.sensors].label.toLowerCase()} sensors`);
+    }
+    for (const [key, label] of [
+      ["docking", "of ships docked"],
+      ["fuel", "of refined fuel a day"],
+      ["commercial", "of commercial zone"],
+      ["residential", "of residential zone"],
+      ["shipyard", "of shipyard"],
+    ] as const) {
+      const short = tons(rule[key] - has[key]);
+      if (short > 0) wants.push(`${short.toLocaleString("en-GB")} more tons ${label}`);
+    }
+    return wants;
+  });
+  const at = wanting.findIndex((wants) => wants.length === 0);
+  const above = STARPORTS[at - 1];
+  return {
+    docking,
+    ...(yard > 0 ? { shipyard: { tons: tons(yard / SHIPYARD_FACTOR), jump: of("jumpShipyard") > 0 ? Math.max(0, ...jumps) : 0 } } : {}),
+    residents: RESIDENTIAL_ZONES.reduce((sum, key) => sum + Math.floor((fitted.get(key) ?? 0) / PER_TON_SYSTEMS[key].tonsPerBerth!), 0),
+    output,
+    starport: STARPORTS[at]!.class,
+    berthing: STARPORTS[at]!.berthing,
+    ...(above === undefined ? {} : { next: { class: above.class, wants: wanting[at - 1]! } }),
   };
 }

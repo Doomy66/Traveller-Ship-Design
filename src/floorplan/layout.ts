@@ -38,6 +38,10 @@ const LANE = CABIN * 2 + 2;
 const BIG = 36;
 /** Squares over which a lounge or a freezer of low berths is made into two. */
 const LOUNGE = 24;
+/** Squares in one of a station's concourses, which is what common areas on that scale are. FP 7.9.6. */
+const CONCOURSE = 240;
+/** The most squares worth laying out: past this a plan is more than a browser can draw. FP 7.9.6. */
+const LARGEST = 250_000;
 /** The shapes the ship can be laid out to. FP 7.9.3. */
 export const LAYOUT_SHAPES = ["box", "taper", "wedge", "wings", "tube"] as const;
 export type LayoutShape = (typeof LAYOUT_SHAPES)[number];
@@ -145,6 +149,10 @@ function partsOf(manifest: Manifest, withFuel: boolean): Parts {
       const each = c.target / count;
       const own = (i: number) => (count > 1 || c.key === "staterooms" ? instanceOwner(c.key, i + 1) : c.key);
       // Lounges and freezers of low berths go in pairs, either side of the passage, rather than as one long strip.
+      if (manifest.station === true && c.key === "commonAreas" && c.target >= CONCOURSE) {
+        shares(c.target, Math.round(c.target / CONCOURSE)).forEach((squares, i) => bays.push({ owner: instanceOwner(c.key, i + 1), cells: squares * 4 }));
+        continue;
+      }
       const inPairs = c.key === "commonAreas" || (count === 1 && /^Low Berth/i.test(c.label));
       if (inPairs && each > LOUNGE) {
         const some = 2 * Math.ceil(each / (LOUNGE * 2));
@@ -1096,6 +1104,11 @@ export function suggestedDecks(manifest: Manifest): number {
   return Math.max(1, Math.min(20, Math.round(Math.sqrt(squares / 350))));
 }
 
+/** Whether there is too much of it to lay out. FP 7.9.6. */
+export function tooBigToLay(manifest: Manifest): boolean {
+  return squaresIn(partsOf(manifest, true)) > LARGEST;
+}
+
 /** A suggested plan for the manifest, keeping what the old plan remembered. */
 export function suggestLayout(manifest: Manifest, remembered: FloorPlan["remembered"] = {}, deckCount?: number, withFuel = false, wantedShape?: LayoutShape): FloorPlan {
   const shape = wantedShape ?? (manifest.configuration === "streamlined" ? "taper" : "box");
@@ -1123,15 +1136,17 @@ export function suggestLayout(manifest: Manifest, remembered: FloorPlan["remembe
   for (const p of [parts.bridge, ...parts.crew, ...parts.mounts, ...parts.bays, parts.hold, parts.fuel, ...parts.engines, parts.drive]) if (p !== undefined) wants.set(baseKey(p.owner), (wants.get(baseKey(p.owner)) ?? 0) + p.cells);
   const long = parts.crew.reduce((sum, p) => sum + widthOf(p), 0) / 2 + parts.mounts.length;
   const few = squares > 6000;
+  // A station's decks are all about as full as one another, however little of it is its crew's.
+  const even = manifest.station === true ? Math.max(1, Math.min(used - 1, Math.round((used * crewArea) / squares))) : undefined;
   if (used > 1) {
-    for (let crewDecks = 1; crewDecks < used; crewDecks++) {
+    for (let crewDecks = even ?? 1; crewDecks <= (even ?? used - 1); crewDecks++) {
       const mainDecks = used - crewDecks;
       const beam = Math.sqrt((mainArea / mainDecks) / slender);
       for (const lanes of [1, 2, 3, 4].slice(0, mostLanes)) {
         // Only where the crew's decks come out about as long as the main ones, or somewhat shorter.
         const ratio = long / 2 / lanes / crewDecks / (beam * slender);
-        if (few && (ratio > 1.4 || ratio < 0.3)) continue;
-        if (lanes > 1 && ratio < 0.3) continue;
+        if (even === undefined && few && (ratio > 1.4 || ratio < 0.3)) continue;
+        if (even === undefined && lanes > 1 && ratio < 0.3) continue;
         // Every breadth near the wanted one, since a square more or less is what makes the rooms come out exact.
         const [least, broad] = few ? [Math.round(beam), Math.round(beam)] : [Math.floor(beam * 0.8), Math.ceil(beam * 1.25)];
         for (let half = Math.max(7, least); half <= Math.max(7, broad); half++) {

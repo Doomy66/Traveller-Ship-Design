@@ -12,7 +12,7 @@ import { DESTROYER_ESCORT } from "./fixtures/destroyerEscort";
 import { FREE_TRADER } from "./fixtures/freeTrader";
 import { PATROL_CORVETTE } from "./fixtures/patrolCorvette";
 import { SCOUT_COURIER } from "./fixtures/scoutCourier";
-import { CATALOGUE, GROUP_LABELS, type CatalogueGroup } from "./catalogue/index";
+import { CATALOGUE, GROUP_LABELS, STATIONS, type CatalogueGroup } from "./catalogue/index";
 import { canRewrite, fileNameFor, open as openDesign, save, type FileHandle } from "./io/save";
 import { find } from "./ui/dom";
 import { anyOpen, renderForm, setAllOpen } from "./ui/form";
@@ -42,6 +42,18 @@ const EMPTY: Design = {
   software: [{ software: "manoeuvre" }],
 };
 
+/** The smallest station the book has in mind, with power to run itself and hold its orbit. ShipSpec 4.16. */
+const EMPTY_STATION: Design = {
+  name: "New Station",
+  tl: 12,
+  station: true,
+  hull: { tons: 1_000, configuration: "dispersedStructure" },
+  manoeuvre: 0,
+  powerPlant: { type: "fusion12", tons: 20, weeks: 4 },
+  bridge: { kind: "standard" },
+  sensors: "basic",
+};
+
 /** The book's own ships, which reproduce their printed sheets and are tested against them. */
 const BOOK: readonly { readonly label: string; readonly design: Design }[] = [
   { label: "Scout/Courier", design: SCOUT_COURIER },
@@ -56,7 +68,7 @@ const BOOK: readonly { readonly label: string; readonly design: Design }[] = [
  */
 const EXAMPLES: readonly { readonly label: string; readonly group: CatalogueGroup; readonly design: Design }[] = [
   ...BOOK.map((example) => ({ ...example, group: "highGuard" as const })),
-  ...CATALOGUE.map((entry) => ({ label: entry.design.name, group: entry.group, design: entry.design })),
+  ...[...CATALOGUE, ...STATIONS].map((entry) => ({ label: entry.design.name, group: entry.group, design: entry.design })),
 ];
 
 /** Fill a menu with the examples under their groups, leaving out any the caller has elsewhere. */
@@ -452,6 +464,9 @@ function wire(): void {
   find("#landing-new").addEventListener("click", () => {
     if (keep("Start a new ship")) load({ ...EMPTY });
   });
+  find("#landing-new-station").addEventListener("click", () => {
+    if (keep("Start a new station")) load({ ...EMPTY_STATION });
+  });
   find("#landing-open").addEventListener("click", () => {
     if (keep("Open another ship")) void openFromFile();
   });
@@ -471,7 +486,7 @@ function wire(): void {
   const more = document.createElement("select");
   more.className = "examples";
   more.setAttribute("aria-label", "Open another example ship");
-  more.append(new Option(`${CATALOGUE.length} more…`, ""));
+  more.append(new Option(`${CATALOGUE.length + STATIONS.length} more…`, ""));
   fillExamples(more, (at) => at < BOOK.length);
   more.addEventListener("change", () => {
     const chosen = EXAMPLES[Number(more.value)];

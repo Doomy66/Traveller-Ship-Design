@@ -28,6 +28,9 @@ of writing, this is 100% Claude generated to my exacting requirements.
   bridges, computers and software, sensors, every weapon from a fixed mount to
   a meson spinal mount, screens, ordnance, roughly ninety optional systems, and
   the Customising Ships rules for building a component off its own Tech Level.
+- **Space stations.** Control centres, docking, shipyards, refineries, factories
+  and places to live and trade, with what the station docks, builds and makes
+  in a day, and the class of starport it is fit for.
 - **It tells you what is wrong.** A design over its tonnage, a jump drive on too
   small a hull, armour above the Tech Level's cap, more mounts than hardpoints,
   software a computer cannot run: each is reported where it happens, as an

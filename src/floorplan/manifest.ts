@@ -45,6 +45,8 @@ export interface Manifest {
   readonly shipName: string;
   /** The hull's configuration, which sets what the ship looks like until its owner says. FP 14.3. */
   readonly configuration: string;
+  /** A space station, whose layout is suggested differently. FP 7.9.6. */
+  readonly station?: boolean;
   /** The tons a plan has to fit, which is all of the hull but the unusable part of a planetoid. FP 5.3. */
   readonly usableTons: number;
   /**
@@ -80,6 +82,7 @@ const GROUPS: Readonly<Record<string, ComponentGroup>> = {
   "Power Plant": "engineering",
   "Fuel Tanks": "fuel",
   Bridge: "command",
+  "Control Centre": "command",
   Computer: "command",
   Sensors: "command",
   Weapons: "weapons",
@@ -148,6 +151,7 @@ export function manifest(design: Design): Manifest {
   return {
     shipName: design.name,
     configuration: design.hull.configuration,
+    ...(design.station === true ? { station: true } : {}),
     usableTons: result.usableTons,
     offPlanTons,
     components: result.lines

@@ -1,0 +1,135 @@
+{
+  "name": "Meridian-class Highport",
+  "tl": 12,
+  "station": true,
+  "standardDesign": true,
+  "notes": "The port in orbit of a settled world, for ships that cannot land and people who would rather not. It docks 26,000 tons of shipping, builds and repairs ships to 500 tons and jump 3, refines fuel for most of its callers, and is home to about 500 people. Fit for a class C starport.",
+  "hull": {
+    "tons": 12000,
+    "configuration": "dispersedStructure"
+  },
+  "manoeuvre": 0,
+  "powerPlant": {
+    "type": "fusion12",
+    "tons": 380,
+    "weeks": 12
+  },
+  "bridge": {
+    "kind": "standard",
+    "holographic": true
+  },
+  "computer": {
+    "processing": 20
+  },
+  "sensors": "civilian",
+  "weapons": [
+    {
+      "kind": "turret",
+      "mount": "triple",
+      "weapons": [
+        "beamLaser",
+        "beamLaser",
+        "beamLaser"
+      ],
+      "quantity": 8
+    },
+    {
+      "kind": "turret",
+      "mount": "triple",
+      "weapons": [
+        "sandcaster",
+        "sandcaster",
+        "sandcaster"
+      ],
+      "quantity": 4
+    },
+    {
+      "kind": "barbette",
+      "weapon": "particle",
+      "quantity": 4
+    }
+  ],
+  "ordnance": [
+    {
+      "canister": "sand",
+      "count": 240
+    }
+  ],
+  "craft": [
+    {
+      "label": "Ship's Boat",
+      "tons": 30,
+      "cost": 8.028,
+      "kind": "smallCraft",
+      "berth": "dockingSpace",
+      "quantity": 4,
+      "driveAndPlantTons": 3
+    }
+  ],
+  "systems": [
+    {
+      "perTon": "dockingFacility",
+      "tons": 3000
+    },
+    {
+      "perTon": "jumpShipyard",
+      "tons": 1000
+    },
+    {
+      "perTon": "fuelRefinery10",
+      "tons": 60
+    },
+    {
+      "perTon": "refinedFuelTank",
+      "tons": 1500
+    },
+    {
+      "perTon": "commercialZone",
+      "tons": 800
+    },
+    {
+      "perTon": "residentialLow",
+      "tons": 300
+    },
+    {
+      "perTon": "residentialMedium",
+      "tons": 1000
+    },
+    {
+      "perTon": "residentialHigh",
+      "tons": 480
+    },
+    {
+      "perTon": "residentialLuxury",
+      "tons": 200
+    },
+    {
+      "flat": "medicalBay",
+      "quantity": 4
+    },
+    {
+      "flat": "workshop",
+      "quantity": 6
+    },
+    {
+      "flat": "brig",
+      "quantity": 2
+    },
+    {
+      "flat": "armoury",
+      "quantity": 8
+    },
+    {
+      "perTon": "additionalAirlock",
+      "tons": 20
+    }
+  ],
+  "staterooms": 90,
+  "commonAreaTons": 1170,
+  "software": [
+    {
+      "software": "library"
+    }
+  ],
+  "version": 1
+}

@@ -50,6 +50,7 @@ Clauses are numbered so they can be cited from code and tests. Page numbers are 
 | Field | Holds | Clause |
 |---|---|---|
 | `name`, `tl`, `standardDesign`, `military` | Identity, shipyard TL, whether the 10% standard-design discount applies, and which crew column to read | 2.4, 4.13, 4.10 |
+| `station` | A space station, worked out by the rules for one; absent is a ship | 4.16 |
 | `automation` | How automated the ship is, an optional rule from the Companion; absent is standard | 4.10.4 |
 | `hull` | Tons, configuration, specialised hull flags, hull options, structure options | 4.1 |
 | `armour` | Type and protection, or absent | 4.2 |
@@ -443,6 +444,68 @@ Rounding up gives the Corvette three where the book gives two. Rounding down giv
 
 4.15.4 **Refits** (page 73) are priced against the system going in, at 1.5 times its cost for a major refit or 1.1 for a minor one, or against the system coming out when nothing replaces it, at 0.5 or 0.1. Major covers the power plant, the drives, spinal mounts and launch facilities; minor covers everything else. A refit takes a quarter or a tenth of the time the whole ship would take to build. Armour and anything integral to the hull cannot be changed at all. This is an operation on a finished ship rather than a step of the sequence, so the engine offers it as a function and the sheet does not carry it.
 
+### 4.16 Space stations (pages 65-70)
+
+4.16.1 A design marked as a **station** is worked out as a ship is, clause for clause, except where this section says otherwise. A design without the mark is a ship, and nothing here touches it. A station may have any configuration but streamlined, and a non-gravity hull (4.1.3) of any size.
+
+4.16.2 Its only manoeuvre drive is **Thrust 0**, to hold its orbit: 0.25% of the hull at MCr1 per ton, where a ship's is 0.5% at MCr2. One without it needs a tug, and the sheet notes so. More thrust than that is a warning.
+
+4.16.2.1 Its power is a tenth of the hull tonnage, as the chapter prints. The rule for ships it points back to makes Thrust 0 a quarter of that (4.4.2). The chapter on stations is taken to be the authority on stations. See 9.2.4.
+
+4.16.3 A **control centre** stands where a bridge would, at MCr0.1 per 100 tons of station or part, and is sized by the station:
+
+| Station tons, up to | 500 | 5,000 | 20,000 | 100,000 | 2,500,000 | over |
+|---|---|---|---|---|---|---|
+| Control centre tons | 10 | 20 | 40 | 60 | 80 | 100 |
+
+4.16.3.1 A **command and control centre** is the military kind: the same room at twice the price. The choices of 4.6 otherwise apply, but there is no cockpit.
+
+4.16.4 There is a free airlock to every full 500 tons, not 100. Common areas are suggested at half the tonnage of everything lived in, residential zones included.
+
+4.16.5 The crew table is the station's own. It has no pilot, astrogator or steward, so pilots are those of the small craft aboard. Maintenance counts the small craft's tons with the station's. The rest is as 4.10.
+
+4.16.5.1 **General crew**, at Cr1000 a month, work whatever the station is fitted with, by the tons one person looks after (4.16.6). Each system is rounded up on its own.
+
+4.16.5.2 A commercial station keeps one crew to each weapon and screen, a military one three, with a person for every 100 tons of spinal mount in either case. A crew is taken as the military column of the ship's table has it for bays, and as one person for a turret, barbette or screen.
+
+4.16.6 What a station may be fitted with stands among the optional systems, in a group of its own. A ship may be fitted with the same, and the sheet then notes that the Referee has to agree.
+
+| System | TL | MCr per ton | Power | Tons per crew | Gives |
+|---|---|---|---|---|---|
+| Residential zone, low | | 0.05 | 1 per 100 tons | | a home to every 2 tons |
+| Residential zone, medium | | 0.1 | 2 per 100 tons | | a home to every 4 tons |
+| Residential zone, high | | 0.25 | 3 per 100 tons | | a home to every 6 tons |
+| Residential zone, luxury | | 0.75 | 5 per 100 tons | | a home to every 10 tons |
+| Commercial zone | | 0.2 | 1 per 200 tons | | |
+| Docking facility | | 0.25 | | 100 | a ton of ship to every 3 tons |
+| Fuel refinery | 7 | 0.1 | 2 per ton | 50 | 10 tons a day per ton |
+| Fuel refinery | 10 | 1 | 1 per ton | 100 | 12 tons a day per ton |
+| Fuel refinery | 13 | 0.5 | 1 per ton | 500 | 15 tons a day per ton |
+| Refined fuel tank | | 0.05 | | | a ton per ton |
+| Manufacturing, basic | 7 | 0.2 | 1 per ton | 5 | a ton a day per 10 tons |
+| Manufacturing, advanced | 10 | 0.4 | 2 per ton | 2 | a ton a day per 25 tons |
+| Manufacturing, specialist | 9 | 1 | 2 per ton | 3 | a ton a day per 50 tons |
+| Manufacturing, agricultural | 8 | 0.5 | 1 per ton | 10 | a ton a day per 20 tons |
+| Mineral refinery | 7 | 0.5 | 5 per ton | 10 | 0.5 tons a day per ton |
+| Mineral refinery | 10 | 1 | 2 per ton | 20 | 1 ton a day per ton |
+| Mineral refinery | 13 | 2 | 1 per ton | 50 | 2 tons a day per ton |
+| Smelter | | 0.5 | 1 per ton | | 0.1 tons a day per ton, from twice that of ore |
+| Shipyard | | 0.5 | 1 per ton | 10 | a ton of ship to every 2 tons |
+| Shipyard for jump ships | | 0.75 | 1 per ton | 10 | the same |
+
+A **deep-space communications relay** is 500 tons and MCr50 at TL10, 250 and MCr100 at TL12, 150 and MCr150 at TL13.
+
+4.16.7 The sheet of a station adds a panel: the ships it docks outside, which is twice its own tonnage and comes with the hull; those it docks and builds inside, and to what jump at the design's Tech Level; its residents; what it makes in a day; and the best class of **starport** its facilities are fit for, with what the next one wants. The classes are the least figures of the Starports table:
+
+| Class | Sensors | Docking | Refined fuel a day | Commercial | Residential | Shipyard | Berthing |
+|---|---|---|---|---|---|---|---|
+| A | improved | 100,000 | 2,500 | 25,000 | 10,000 | 25,000 | 1D x Cr1000 |
+| B | civilian | 50,000 | 1,000 | 5,000 | 2,500 | 10,000 | 1D x Cr500 |
+| C | civilian | 20,000 | | 100 | 100 | 200 | 1D x Cr100 |
+| D | basic | 400 | | 100 | | | 1D x Cr10 |
+
+4.16.7.1 Left off the sheet, because they turn on where the station is rather than what it is: the quarter more that a plant turns out in a system with the right trade code, the split of a mineral refinery's ore by kind, and life support at less than full occupancy.
+
 ## 5. The sheet
 
 5.1 The sheet lists lines in the book's order and with the book's section labels, so it can be laid beside a page of *Spacecraft of the Third Imperium* and read across: Hull, Armour, M-Drive, J-Drive, Power Plant, Fuel Tanks, Bridge, Computer, Sensors, Weapons, Craft, Systems, Staterooms, Software, Common Areas, Cargo.
@@ -529,7 +592,11 @@ Rounding up gives the Corvette three where the book gives two. Rounding down giv
 
 9.1 Additional hull types (double hull, hamster cage, breakaway) need per-section designs or spun-fraction inputs. Deferred until a standard ship needs one.
 
-9.2 Space stations (pages 65-70) and exotic technology (80-85) are the chapters still untouched.
+9.2 Exotic technology (pages 80-85) is the chapter still untouched.
+
+9.2.4 A station's drive draws a tenth of its hull in Power as printed (4.16.2.1), four times what the rule it refers to would give. If that is a slip, `STATION_DRIVE` in `src/rules/station.ts` is the one figure to change.
+
+9.2.5 The TL10 fuel refinery is printed at ten times the price of the TL7 one and twice that of the TL13. Transcribed as printed and worth a second look.
 
 9.2.3 **The Close Escort's jump drive does not reconcile and the others do.** Its manoeuvre drive and power plant both fall out of the customising rules to the ton and the credit. Its jump drive is 55 tons, which is right, at MCr60, where 55 tons at MCr1.5 less a quarter for Budget is MCr61.875. No combination of the printed modifiers reaches 60. Left as the book has it, and not made a fixture.
 
@@ -548,6 +615,8 @@ Rounding up gives the Corvette three where the book gives two. Rounding down giv
 10.2 The editing sections follow the checklist on page 10 in the order the book gives it, so a designer working from the book and a designer working from this screen are doing the same thing in the same order.
 
 10.3 Every list of choices is built from the rules data rather than written out again, so a figure corrected in `src/rules` reaches the screen without anyone remembering to change it twice.
+
+10.3.1 **A station** is begun from its own button, or by ticking Space station under The ship. Ticking it changes what a station cannot have: a streamlined hull becomes a dispersed structure, a cockpit a control centre, and the drive Thrust 0. The station's systems then head the list of systems.
 
 10.4 The book's four reproduced ships are offered to open, because the fastest way to understand the sequence is to take a ship apart that is known to be right.
 

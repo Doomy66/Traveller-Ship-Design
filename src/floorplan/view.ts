@@ -35,7 +35,7 @@ import { bounds, middleOf, regions, storedEdge, walls } from "./geometry";
 import type { IconName } from "./icons";
 import { icon } from "./icons";
 import { fitOut } from "./fittings";
-import { LAYOUT_SHAPES, suggestedDecks, suggestLayout, type LayoutShape } from "./layout";
+import { LAYOUT_SHAPES, suggestedDecks, suggestLayout, tooBigToLay, type LayoutShape } from "./layout";
 import type { Component, ComponentGroup, Manifest } from "./manifest";
 import { squaresPerRoom } from "./manifest";
 import type { AccessKind, Cell, EdgeFixture, EdgeKind, Fixture, FloorPlan, Group, Owner, PlacedTile, Rotation, Stretch } from "./plan";
@@ -801,6 +801,10 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
 
   /** A first layout from the manifest, in place of whatever is drawn. FP 7.9. */
   function suggest(): void {
+    if (tooBigToLay(host.manifest)) {
+      alert("This is too big to lay out whole. Draw the part of it you need instead.");
+      return;
+    }
     if (!nothingDrawn() && !confirm("Replace this plan with a suggested layout? Undo will bring it back.")) return;
     deck = 0;
     openMenu = undefined;

@@ -164,6 +164,8 @@ A ship that cannot be laid out to the shape asked for, such as a fighter with to
 
 7.9.5 It replaces what is drawn, after asking, and Undo brings that back. It is a start to move about from, not a design.
 
+7.9.6 **A space station** (ShipSpec 4.16) has its decks filled about as evenly as one another, however few of them are its crew's, and common areas of 240 squares or more are made into concourses of about that size. Anything of more than 250,000 squares, about 125,000 tons, is not laid out: a browser could not draw it.
+
 ## 8. Drawing
 
 8.1 Each component group has its own floor colour: drives and power, fuel, command, accommodation, weapons, craft, cargo, systems. Corridors are neutral.

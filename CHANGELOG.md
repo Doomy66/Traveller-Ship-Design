@@ -3,6 +3,16 @@
 The version in [package.json](package.json) is the one number that reaches a
 user. Dates are the day the release was tagged.
 
+## Unreleased
+
+Space stations, from High Guard's chapter on them.
+
+- **Design a station.** New station on the front page starts one, and Space station under The ship turns a ship into one. It has a control centre, a drive only to hold its orbit, and its own crew.
+- **Fit it out.** Residential and commercial zones, docking facilities, shipyards, fuel and mineral refineries, manufacturing plants, smelters and communications relays head its list of systems.
+- **See what it does.** The sheet gives the ships it docks and builds, its residents, what it makes in a day, and the class of starport it is fit for, with what the next class wants.
+- **Two to open**: a 2,000-ton waystation and a 12,000-ton highport.
+- **Suggest a layout** draws stations too, up to about 125,000 tons.
+
 ## 2.11.0 — 2026-12-24
 
 The ship in hand is kept until you save it.

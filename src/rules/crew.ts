@@ -10,6 +10,7 @@ export type CrewRole =
   | "pilot"
   | "astrogator"
   | "engineer"
+  | "general"
   | "maintenance"
   | "gunner"
   | "steward"
@@ -25,6 +26,10 @@ export interface CrewInputs {
   /** Tons of manoeuvre, reaction and jump drives and power plant, ship and carried craft. */
   readonly driveAndPlantTons: number;
   readonly smallCraft: number;
+  /** Tons of the small craft carried. */
+  readonly craftTons: number;
+  /** Hands the systems aboard ask for: a refinery's, a shipyard's. ShipSpec 4.16.5.1. */
+  readonly systemCrew: number;
   /** Turrets with at least one weapon. ShipSpec 4.10.2.2. */
   readonly armedTurrets: number;
   readonly barbettes: number;
@@ -121,6 +126,12 @@ export const CREW_ROLES: Readonly<Record<CrewRole, CrewRoleRule>> = {
     label: "Engineer", skill: "Engineer", salary: 4_000, reducible: true,
     commercial: (i) => engineers(i.driveAndPlantTons),
     military: (i) => engineers(i.driveAndPlantTons),
+  },
+  // Page 66: wanted by what a station is fitted with, and by a ship fitted with the same.
+  general: {
+    label: "General Crew", skill: "Profession", salary: 1_000, reducible: false,
+    commercial: (i) => i.systemCrew,
+    military: (i) => i.systemCrew,
   },
   maintenance: {
     label: "Maintenance", skill: "Mechanic", salary: 1_000, reducible: true,

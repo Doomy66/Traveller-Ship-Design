@@ -6,7 +6,8 @@
  * Imperium and read across.
  */
 
-import type { Sheet } from "../engine/sheet";
+import type { Sheet, StationFigures } from "../engine/sheet";
+import { STATION_ATTACK_DM } from "../rules/index";
 import { clear, el, exactly, figure, mcr, millions, monthly, tons } from "./dom";
 
 export function renderSheet(into: Element, sheet: Sheet, onNotes: (notes: string) => void): void {
@@ -32,6 +33,7 @@ export function renderSheet(into: Element, sheet: Sheet, onNotes: (notes: string
       : el("div", { class: "sheet-body" }, [componentTable(sheet), el("div", { class: "notes-print" }, [description])]),
   );
   into.append(totals(sheet));
+  if (sheet.station !== undefined) into.append(stationPanel(sheet.station));
   into.append(powerPanel(sheet));
   into.append(crewPanel(sheet));
 }
@@ -47,7 +49,7 @@ function notesBox(notes: string, onNotes: (notes: string) => void): Element {
   const box = el("textarea", {
     class: "notes",
     rows: 1,
-    placeholder: "What this ship is for…",
+    placeholder: "What this is for…",
   }) as HTMLTextAreaElement;
   box.value = notes;
   const grow = () => {
@@ -151,6 +153,27 @@ function totals(sheet: Sheet): Element {
     el("dt", { title: exact }, [term]),
     el("dd", { title: exact, class: exact === undefined ? undefined : "rounded" }, [value]),
   ])));
+}
+
+/** What the station does for those who call there. ShipSpec 4.16.7. */
+function stationPanel(station: StationFigures): Element {
+  const { docking, shipyard, residents, output, starport, berthing, next } = station;
+  const rows: [string, string][] = [
+    ["Docks ships outside", `up to ${figure(docking.outside)} tons`],
+    ...(docking.inside > 0 ? [["Docks ships inside", `up to ${figure(docking.inside)} tons`] as [string, string]] : []),
+    ...(shipyard === undefined ? [] : [
+      ["Builds ships", `up to ${figure(shipyard.tons)} tons${shipyard.jump > 0 ? `, to jump ${shipyard.jump}` : ", without jump"}`] as [string, string],
+    ]),
+    ...(residents > 0 ? [["Room for residents", figure(residents, 0)] as [string, string]] : []),
+    ...output.map((entry): [string, string] => [entry.label, `${figure(entry.tons)} tons / day`]),
+    ["Attacks against it", `DM+${STATION_ATTACK_DM}`],
+    ["Fit for a starport", `Class ${starport}`],
+    ...(berthing > 0 ? [["Berthing fee", `1D × Cr ${figure(berthing, 0)}`] as [string, string]] : []),
+  ];
+  return panel("Station", el("div", {}, [
+    el("dl", { class: "figures" }, rows.flatMap(([term, value]) => [el("dt", {}, [term]), el("dd", {}, [value])])),
+    next === undefined ? null : el("p", { class: "station-next" }, [`Class ${next.class} wants ${next.wants.join("; ")}.`]),
+  ]));
 }
 
 function powerPanel(sheet: Sheet): Element {

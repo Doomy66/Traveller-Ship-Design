@@ -119,6 +119,7 @@ export interface PowerPlantChoice {
 
 export interface BridgeChoice {
   readonly kind: "standard" | "smaller" | CockpitKind;
+  /** A command bridge, or a station's command and control centre. */
   readonly command?: boolean;
   readonly holographic?: boolean;
   /** Ejects as a lifeboat. Half again in cost, a fifth more room. ShipSpec 4.6.6. */
@@ -252,6 +253,11 @@ export interface Design {
   readonly standardDesign?: boolean;
   /** Which column of the Crew Requirements table to read. ShipSpec 4.10.2. */
   readonly military?: boolean;
+  /**
+   * A space station: built as a ship is, with the differences of the chapter
+   * on them. Absent is a ship. ShipSpec 4.16.
+   */
+  readonly station?: boolean;
   /**
    * How automated the ship is, from the Companion's optional rule. Absent is
    * the book's normal, standard automation. ShipSpec 4.10.4.

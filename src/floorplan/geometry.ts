@@ -15,7 +15,7 @@ export interface Region {
 const OVER: Readonly<Record<SideName, readonly [number, number, SideName]>> = { n: [0, -CELL, "s"], s: [0, CELL, "n"], w: [-CELL, 0, "e"], e: [CELL, 0, "w"] };
 
 /** What is painted over half of a side of a cell. */
-function across(deck: Deck, x: number, y: number, side: SideName, part: 0 | 1): Cell | undefined {
+export function across(deck: Deck, x: number, y: number, side: SideName, part: 0 | 1): Cell | undefined {
   const [dx, dy, into] = OVER[side];
   return pieceOn(deck.cells, toHalf(x + dx), toHalf(y + dy), into, part);
 }

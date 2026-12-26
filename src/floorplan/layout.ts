@@ -5,8 +5,9 @@
  * bow and small rooms three squares deep either side of a passage; the main
  * part has the big rooms: bays and berths, a hold the full width of the ship,
  * and the drives across the stern. A ship of one deck has the one ahead of the
- * other; a bigger one has the crew's decks on top of the main ones, with a
- * lift amidships through them all.
+ * other; a bigger one has the crew's decks on top of the main ones, with some
+ * of the engines and tanks aft of the crew so the decks are much of a size, and
+ * a lift amidships through them all.
  *
  * Several ways of laying the ship are tried, wider and narrower, and the one
  * whose rooms and hull have the best shapes is kept.
@@ -320,6 +321,8 @@ interface Choice {
   readonly shape: ShipShape;
   /** Rows more, or fewer, that the bow is cut back by than its shape has. */
   readonly cut: number;
+  /** Engines that go aft of the crew's rooms, with tanks round them, rather than on the main decks. None leaves the crew's decks to the crew. */
+  readonly up?: readonly Owner[];
 }
 
 /** The turrets put in among the rooms in pairs, evenly from bow to stern. */
@@ -377,8 +380,8 @@ function layBridge(floor: Floor, bridge: Piece, most: number): void {
   for (let x = -1; x >= -long; x--) for (let i = 0; i < half * 2 && left > 0; i++, left--) floor.box(bridge.owner, x, i % 2 === 0 ? i / 2 : -(i + 1) / 2, 1, 1);
 }
 
-/** The bridge across the bow, then rooms either side of a passage, or of several. Gives where it ends. */
-function layCrew(floor: Floor, bridge: Piece | undefined, rooms: readonly Piece[], mounts: readonly Piece[], choice: Choice, lift: boolean): number {
+/** The bridge across the bow, then rooms either side of a passage, or of several, with the lift in the middle of the deck when there is so much more of it aft of them. Gives where it ends. */
+function layCrew(floor: Floor, bridge: Piece | undefined, rooms: readonly Piece[], mounts: readonly Piece[], choice: Choice, lift: boolean, aft = 0): number {
   const { lanes, tight } = choice;
   const top = (-LANE / 2) * lanes;
   if (bridge !== undefined) layBridge(floor, bridge, (LANE / 2) * lanes);
@@ -393,7 +396,8 @@ function layCrew(floor: Floor, bridge: Piece | undefined, rooms: readonly Piece[
   const rows = passages.flatMap((y) => ([-1, 1] as const).map((way) => ({ y, way, x: start })));
   const outer = [rows[0]!, rows.at(-1)!];
   const groups = withMounts(rooms, mounts);
-  const middle = start + groups.flat().reduce((sum, p) => sum + widthOf(p), 0) / rows.length / 2;
+  const long = groups.flat().reduce((sum, p) => sum + widthOf(p), 0) / rows.length;
+  const middle = start + Math.min(long, (long + aft) / 2);
   const port = rows.find((r) => r.y === -1 && r.way === -1);
   const shaft = () => {
     if (!lift || floor.lift !== undefined) return;
@@ -465,7 +469,8 @@ function layCrew(floor: Floor, bridge: Piece | undefined, rooms: readonly Piece[
   shaft();
   const end = Math.max(...rows.map((r) => r.x));
   // The passage ends in a lobby where one side is a little shorter than the other.
-  if (!tight) for (const r of rows) if (!outer.includes(r) || (r.x < end && end - r.x <= 8)) floor.box(CORRIDOR, r.x, r.way < 0 ? r.y - CABIN : r.y + 2, end - r.x, CABIN);
+  // Between two passages it does so at any time if there is more aft, or there would be a hole in the deck.
+  for (const r of rows) if (outer.includes(r) ? !tight && r.x < end && end - r.x <= 8 : !tight || aft > 0) floor.box(CORRIDOR, r.x, r.way < 0 ? r.y - CABIN : r.y + 2, end - r.x, CABIN);
   if (!tight) for (const r of rows) if (end - r.x <= 8) r.x = end;
   for (const y of passages) floor.box(CORRIDOR, 0, y, Math.max(...rows.filter((r) => r.y === y).map((r) => r.x)), 2);
   return end;
@@ -634,8 +639,11 @@ function layPods(floor: Floor, drive: Piece, x: number, half: number, tanks: Own
   return true;
 }
 
-/** The tanks as wings, swept back either side of the ship as far aft as `stern`. False if there is nowhere for them. */
-function layWings(floor: Floor, fuel: Piece, stern: number, half: number): boolean {
+/**
+ * The tanks as wings, swept back either side of the ship as far aft as `stern`. False if there is nowhere for them.
+ * They stop short of the hold if they can, so it has a side of its own to load by.
+ */
+function layWings(floor: Floor, fuel: Piece, stern: number, half: number, hold: Owner | undefined): boolean {
   const each = fuel.cells / 2;
   const [bow, body] = [[...floor.cells.keys()].reduce((least, k) => Math.min(least, Floor.of(k)[0]), Infinity), half];
   const root = (x: number, way: SideOf): number => {
@@ -648,6 +656,8 @@ function layWings(floor: Floor, fuel: Piece, stern: number, half: number): boole
   };
   const roots = new Map<number, number>();
   for (let x = bow; x < stern; x++) roots.set(x, Math.min(root(x, -1), root(x, 1)));
+  let ahead = Infinity;
+  if (hold !== undefined) for (const [key, owner] of floor.cells) if (baseKey(owner) === hold && !floor.halves.has(key)) ahead = Math.min(ahead, Floor.of(key)[0]);
   let best: { span: number; chord: number; slope: 1 | 0.5; over: number; off: number } | undefined;
   for (const slope of [1, 0.5] as const) {
     for (let span = 4; span <= half * 4; span++) {
@@ -661,7 +671,7 @@ function layWings(floor: Floor, fuel: Piece, stern: number, half: number): boole
         if (area < each) continue;
         const over = Math.floor(area - each + 1e-9);
         // About as far out as half the ship's length, all told.
-        const off = Math.abs(Math.log((span * 2 + body * 2) / (stern - bow) / 0.95)) + (over === 0 ? 0 : 0.1 + over / each) + Math.abs(Math.log(span / chord / 0.8)) * 0.3;
+        const off = Math.abs(Math.log((span * 2 + body * 2) / (stern - bow) / 0.95)) + (over === 0 ? 0 : 0.1 + over / each) + Math.abs(Math.log(span / chord / 0.8)) * 0.3 + (ahead < Infinity && stern - chord < ahead + 6 ? 1 : 0);
         if (best === undefined || off < best.off) best = { span, chord, slope, over, off };
         break;
       }
@@ -889,6 +899,55 @@ function layMain(floor: Floor, load: Load, from: number, half: number, lift: num
   }
 }
 
+/**
+ * The big rooms shared out where some of the engines are on the crew's decks:
+ * those, then the main decks. The hold and the bays stay on the main decks,
+ * and the drive and the tanks go wherever they make the decks more even.
+ */
+function loadsWithCrew(parts: Parts, crew: readonly number[], mainDecks: number, up: readonly Owner[]): Load[] {
+  const loads = [...crew, ...Array.from({ length: mainDecks }, () => 0)].map((full) => ({ bays: [] as Piece[], hold: undefined as Piece | undefined, fuel: undefined as Piece | undefined, engines: [] as Piece[], drive: undefined as Piece | undefined, full }));
+  type Filling = (typeof loads)[number];
+  const [upper, lower] = [loads.slice(0, crew.length), loads.slice(crew.length)];
+  /** Poured in like water, to fill the emptiest first, in no part of less than so many cells. */
+  const pour = (piece: Piece | undefined, into: readonly Filling[], least: number, put: (load: Filling, piece: Piece) => void) => {
+    if (piece === undefined) return;
+    const by = [...into].sort((a, b) => a.full - b.full);
+    const most = Math.max(1, Math.min(by.length, Math.floor(piece.cells / least)));
+    let over = 1;
+    const level = (n: number) => (by.slice(0, n).reduce((sum, l) => sum + l.full, 0) + piece.cells) / n;
+    while (over < most && level(over + 1) - by[over]!.full >= least) over += 1;
+    let left = piece.cells / 4;
+    const to = level(over);
+    by.slice(0, over).forEach((l, i) => {
+      const squares = i === over - 1 ? left : Math.max(0, Math.min(left, Math.round((to - l.full) / 4)));
+      if (squares <= 0) return;
+      put(l, { ...piece, cells: squares * 4 });
+      l.full += squares * 4;
+      left -= squares;
+    });
+  };
+  // An engine too big for the crew's decks to take by themselves is on every deck.
+  const even = (crew.reduce((sum, n) => sum + n, 0) + cellsIn([...parts.bays, parts.hold, parts.fuel, ...parts.engines, parts.drive])) / loads.length;
+  for (const engine of parts.engines) {
+    const room = upper.reduce((sum, l) => sum + Math.max(0, even * 1.25 - l.full), 0);
+    pour(engine, !up.includes(engine.owner) ? lower : engine.cells <= room ? upper : loads, 160, (l, p) => l.engines.push(p));
+  }
+  for (const bay of [...parts.bays].sort((a, b) => b.cells - a.cells)) {
+    // A berth is a room of its own, but one great store of drones may be on several decks.
+    if (!bay.owner.includes("#") && bay.cells > even * 0.5) {
+      pour(bay, lower, 240, (l, p) => l.bays.push(p));
+      continue;
+    }
+    const load = lower.reduce((a, b) => (b.full < a.full ? b : a));
+    load.bays.push(bay);
+    load.full += bay.cells;
+  }
+  pour(parts.hold, lower, 160, (l, p) => (l.hold = p));
+  pour(parts.drive, loads, 48, (l, p) => (l.drive = p));
+  pour(parts.fuel, loads, 80, (l, p) => (l.fuel = p));
+  return loads;
+}
+
 /** The main decks' share of the big rooms, each deck about as full as the next. */
 function loadsFor(parts: Parts, decks: number): Load[] {
   if (decks === 1) return [parts];
@@ -941,34 +1000,41 @@ interface Try {
   readonly again?: (wider: number, cut: number, tight?: boolean) => void;
 }
 
+/** The big rooms aft of the crew's part of a deck, which ends at `x`. */
+function layAft(floor: Floor, load: Load, x: number, { half, lanes, tight, shape }: Choice): void {
+  const neck = (LANE / 2) * lanes;
+  // The passages come out in the hold if that is next, and otherwise in one across the ship.
+  if (lanes > 1 && (tight || load.bays.length > 0 || load.hold === undefined || load.hold.cells < half * half * 2)) {
+    const reach = tight ? neck - CABIN : neck;
+    floor.box(CORRIDOR, x, -reach, 2, reach * 2);
+    x += 2;
+  }
+  floor.taper(half, x, neck, OUTLINES[shape].slope);
+  // The shorter side is made up by the first of the big rooms.
+  let short = x;
+  while (short > 0 && lanes === 1 && (!floor.has(short - 1, 1) || !floor.has(short - 1, -2))) short -= 1;
+  layMain(floor, load, short, half, undefined, tight, shape);
+}
+
 /** The ship laid one way. */
 function lay(parts: Parts, crewDecks: number, mainDecks: number, choice: Choice): Floor[] {
-  const { half, lanes, tight, shape } = choice;
+  const { half, tight, shape } = choice;
   const outline = OUTLINES[shape];
   const lifted = crewDecks + mainDecks > 1;
   if (crewDecks === 0) {
     // One deck: the crew's part ahead, then the big rooms.
     const floor = new Floor();
-    let x = layCrew(floor, parts.bridge, parts.crew, parts.mounts, choice, false);
-    const neck = (LANE / 2) * lanes;
-    // The passages come out in the hold if that is next, and otherwise in one across the ship.
-    if (lanes > 1 && (tight || parts.bays.length > 0 || parts.hold === undefined || parts.hold.cells < half * half * 2)) {
-      const reach = tight ? neck - CABIN : neck;
-      floor.box(CORRIDOR, x, -reach, 2, reach * 2);
-      x += 2;
-    }
-    floor.taper(half, x, neck, outline.slope);
-    // The shorter side is made up by the first of the big rooms.
-    let short = x;
-    while (short > 0 && lanes === 1 && (!floor.has(short - 1, 1) || !floor.has(short - 1, -2))) short -= 1;
-    layMain(floor, parts, short, half, undefined, tight, shape);
-    if (shape === "wings" && parts.fuel !== undefined && !layWings(floor, parts.fuel, floor.stern, half)) return [];
+    const x = layCrew(floor, parts.bridge, parts.crew, parts.mounts, choice, false);
+    layAft(floor, parts, x, choice);
+    if (shape === "wings" && parts.fuel !== undefined && !layWings(floor, parts.fuel, floor.stern, half, parts.hold?.owner)) return [];
     return [floor];
   }
   const floors: Floor[] = [];
   const wide = parts.crew.reduce((sum, p) => sum + widthOf(p), 0);
   let next = 0;
   let laid = 0;
+  const up = choice.up ?? [];
+  const crews: { rooms: Piece[]; guns: readonly Piece[] }[] = [];
   for (let deck = 0; deck < crewDecks; deck++) {
     const rooms: Piece[] = [];
     // The top deck has the bridge as well, so it takes fewer rooms.
@@ -979,23 +1045,37 @@ function lay(parts: Parts, crewDecks: number, mainDecks: number, choice: Choice)
     }
     const pairs = Math.ceil(parts.mounts.length / 2);
     const guns = parts.mounts.slice(Math.ceil((pairs * deck) / crewDecks) * 2, Math.ceil((pairs * (deck + 1)) / crewDecks) * 2);
+    crews.push({ rooms, guns });
+  }
+  // About a fifth again for the passages.
+  const loads = up.length === 0 ? [] : loadsWithCrew(parts, crews.map(({ rooms, guns }, i) => cellsIn([...rooms, ...guns, i === 0 ? parts.bridge : undefined]) * 1.2), mainDecks, up);
+  /** How far the lift is from the stern, on the crew's deck that reaches furthest aft. */
+  let astern = 0;
+  for (const [deck, { rooms, guns }] of crews.entries()) {
     const floor = new Floor();
-    layCrew(floor, deck === 0 ? parts.bridge : undefined, rooms, guns, choice, lifted);
+    const load = loads[deck];
+    const x = layCrew(floor, deck === 0 ? parts.bridge : undefined, rooms, guns, choice, lifted, load === undefined ? 0 : cellsIn([load.fuel, ...load.engines, load.drive]) / (half * 2));
+    if (load !== undefined && cellsIn([load.fuel, ...load.engines, load.drive]) > 0) {
+      layAft(floor, load, x, choice);
+      astern = Math.max(astern, floor.stern - (floor.lift ?? 0));
+    }
     floors.push(floor);
   }
   const winged = shape === "wings" ? parts.fuel : undefined;
-  for (const [i, load] of loadsFor(winged === undefined ? parts : { ...parts, fuel: undefined }, mainDecks).entries()) {
+  for (const [i, load] of (up.length > 0 ? loads.slice(crewDecks) : loadsFor(winged === undefined ? parts : { ...parts, fuel: undefined }, mainDecks)).entries()) {
     const floor = new Floor();
     // Cut back by whole squares at first, so that what is left over is too.
     floor.taper(half, 0, half - Math.max(0, Math.floor(Math.min(half - 4, half * (1 - outline.bow)) / 2) * 2 + choice.cut), outline.slope);
     const cells = cellsIn([...load.bays, load.hold, load.fuel, ...load.engines, load.drive]);
-    if (cells > 0) layMain(floor, load, 0, half, cells / (half * 2) / 2, tight, shape);
+    const long = cells / (half * 2);
+    // The lift is amidships, or where it brings this deck's stern under the one above.
+    if (cells > 0) layMain(floor, load, 0, half, up.length === 0 ? long / 2 : Math.max(long * 0.35, Math.min(long * 0.65, long * 1.08 - astern)), tight, shape);
     // One pair of wings on the middle one of the main decks, or as many decks thick as it takes.
     if (winged !== undefined) {
       const body = cellsIn([...parts.bays, parts.hold, ...parts.engines, parts.drive]) / mainDecks;
       const thick = Math.min(mainDecks, Math.ceil(winged.cells / body / 0.9));
       const share = shares(winged.cells / 4, thick)[i - Math.floor((mainDecks - thick + 1) / 2)];
-      if (share !== undefined && !layWings(floor, { ...winged, cells: share * 4 }, floor.stern, half)) return [];
+      if (share !== undefined && !layWings(floor, { ...winged, cells: share * 4 }, floor.stern, half, parts.hold?.owner)) return [];
     }
     floors.push(floor);
   }
@@ -1033,12 +1113,14 @@ function trued(floors: readonly Floor[], wants: ReadonlyMap<string, number>): bo
 }
 
 /** How far a layout is from a good one: long thin rooms, ragged ones, and a hull too long or too broad. */
-function faults(floors: readonly Floor[], most: number, slender: number, tanks: Owner | undefined): number {
+function faults(floors: readonly Floor[], most: number, slender: number, tanks: Owner | undefined, balanced: boolean): number {
   let [bad, all] = [0, 0];
   let [corners, rooms, sides, flaws] = [0, 0, 0, 0];
   let [low, high, side] = [Infinity, -Infinity, 0];
   let passage = 0;
   const reach: (readonly [number, number])[] = [];
+  const sizes = floors.map((f) => f.cells.size);
+  const uneven = balanced ? (Math.max(...sizes) - Math.min(...sizes)) / Math.max(...sizes) : 0;
   for (const floor of floors) {
     let [fore, aft] = [Infinity, -Infinity];
     const boxes = new Map<Owner, [number, number, number, number, number]>();
@@ -1090,8 +1172,10 @@ function faults(floors: readonly Floor[], most: number, slender: number, tanks: 
   // Crew's decks that stand out past the main deck, ahead or astern.
   const [fore, aft] = reach.at(-1)!;
   const over = reach.reduce((most, r) => Math.max(most, fore - r[0] + Math.max(0, r[1] - aft), r[1] - aft), 0) / (high - low + 1);
+  // A lift a long way from amidships on any deck.
+  const adrift = balanced ? reach.reduce((most, [a, b]) => Math.max(most, Math.abs(-a / (b - a) - 0.5) - 0.12), 0) : 0;
   // Four corners to a room, and every two more are a jog in a wall.
-  return bad / all + (Math.max(0, corners - rooms * 4) / Math.max(4, rooms)) * 0.12 + (Math.max(0, sides / floors.length - 6) / 60) * 0.5 + flaws + Math.max(0, over - 0.12) * 1.5 + shape * 0.5 + (passage / all) * 0.5 + (all / 4 > most ? 0.4 + ((all / 4 - most) / most) * 20 : 0);
+  return bad / all + (Math.max(0, corners - rooms * 4) / Math.max(4, rooms)) * 0.12 + (Math.max(0, sides / floors.length - 6) / 60) * 0.5 + flaws + adrift * 2 + Math.max(0, over - 0.12) * 1.5 + Math.max(0, uneven - 0.2) * 3 + shape * 0.5 + (passage / all) * 0.5 + (all / 4 > most ? (balanced ? 4 : 0.4) + ((all / 4 - most) / most) * 20 : 0);
 }
 
 /** Squares a ship's plan may have at most, with its fuel or without. FP 5.3. */
@@ -1184,28 +1268,38 @@ export function suggestLayout(manifest: Manifest, remembered: FloorPlan["remembe
     const floors = lay(parts, crewDecks, mainDecks, choice);
     if (floors.length === 0 || floors.some((f) => f.cells.size === 0)) return;
     if (!trued(floors, wants)) return;
-    const off = faults(floors, most, wings > 0 ? 1.05 : slender, parts.fuel?.owner);
+    // A long thin neck ahead of the engines is for a tube.
+    const neck = shape === "tube" || (choice.up ?? []).length === 0 ? 0 : Math.max(0, 1 - ((LANE / 2) * choice.lanes) / choice.half) * 0.2;
+    const off = faults(floors, most, wings > 0 ? 1.05 : slender, parts.fuel?.owner, ups.length > 1) + neck;
     if (best === undefined || off < best.off) best = { floors, off, again: (wider, cut, tight = choice.tight) => consider(crewDecks, mainDecks, { ...choice, half: choice.half + wider, cut, tight }) };
   };
   const wants = new Map<string, number>();
   for (const p of [parts.bridge, ...parts.crew, ...parts.mounts, ...parts.bays, parts.hold, parts.fuel, ...parts.engines, parts.drive]) if (p !== undefined) wants.set(baseKey(p.owner), (wants.get(baseKey(p.owner)) ?? 0) + p.cells);
   const long = parts.crew.reduce((sum, p) => sum + widthOf(p), 0) / 2 + parts.mounts.length;
   const few = squares > 6000;
+  // Some of the engines aft of the crew, which evens the decks up: any of them, or none.
+  const engines = [...new Set(parts.engines.map((e) => e.owner))].slice(0, 3);
+  const ups: (readonly Owner[])[] = manifest.station === true || shape === "wings" || engines.length === 0 ? [[]] : few ? [[], engines] : Array.from({ length: 2 ** engines.length }, (_, n) => engines.filter((_e, i) => (n >> i) % 2 === 1));
   // A station's decks are all about as full as one another, however little of it is its crew's.
   const even = manifest.station === true ? Math.max(1, Math.min(used - 1, Math.round((used * crewArea) / squares))) : undefined;
   if (used > 1) {
     for (let crewDecks = even ?? 1; crewDecks <= (even ?? used - 1); crewDecks++) {
       const mainDecks = used - crewDecks;
-      const beam = Math.sqrt((mainArea / mainDecks) / slender);
-      for (const lanes of [1, 2, 3, 4].slice(0, mostLanes)) {
-        // Only where the crew's decks come out about as long as the main ones, or somewhat shorter.
-        const ratio = long / 2 / lanes / crewDecks / (beam * slender);
-        if (even === undefined && few && (ratio > 1.4 || ratio < 0.3)) continue;
-        if (even === undefined && lanes > 1 && ratio < 0.3) continue;
-        // Every breadth near the wanted one, since a square more or less is what makes the rooms come out exact.
-        const [least, broad] = few ? [Math.round(beam), Math.round(beam)] : [Math.floor(beam * 0.8), Math.ceil(beam * 1.25)];
-        for (let half = Math.max(7, least); half <= Math.max(7, broad); half++) {
-          for (const tight of few ? [false] : [false, true]) consider(crewDecks, mainDecks, { lanes, half, tight, shape, cut: 0 });
+      for (const up of ups) {
+        // The crew needs only so many decks if there is to be room aft of them, and a big ship is slow to try every way.
+        if (up.length > 0 && crewDecks > Math.ceil((crewArea * 1.2 * used) / squares) + (few ? 1 : 0)) continue;
+        // With engines up there the decks are all about as big as one another.
+        const beam = Math.sqrt((up.length > 0 ? squares / used : mainArea / mainDecks) / slender);
+        for (const lanes of [1, 2, 3, 4].slice(0, mostLanes)) {
+          // Only where the crew's decks come out about as long as the main ones, or somewhat shorter.
+          const ratio = long / 2 / lanes / crewDecks / (beam * slender);
+          if (even === undefined && few && (ratio > 1.4 || (up.length === 0 && ratio < 0.3))) continue;
+          if (even === undefined && lanes > 1 && ratio < (up.length > 0 ? 0.15 : 0.3)) continue;
+          // Every breadth near the wanted one, since a square more or less is what makes the rooms come out exact.
+          const [least, broad] = few ? [Math.round(beam), Math.round(beam)] : [Math.floor(beam * 0.8), Math.ceil(beam * 1.25)];
+          for (let half = Math.max(7, least); half <= Math.max(7, broad); half += up.length > 0 && squares > 2000 ? 2 : 1) {
+            for (const tight of few ? [false] : [false, true]) consider(crewDecks, mainDecks, { lanes, half, tight, shape, cut: 0, up });
+          }
         }
       }
     }

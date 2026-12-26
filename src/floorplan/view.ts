@@ -34,7 +34,7 @@ import type { Bounds, Region } from "./geometry";
 import { bounds, middleOf, regions, storedEdge, walls } from "./geometry";
 import type { IconName } from "./icons";
 import { icon } from "./icons";
-import { fitOut } from "./fittings";
+import { fitOut, type Fittings } from "./fittings";
 import { shapesFor, suggestedDecks, suggestLayout, tooBigToLay, type LayoutShape } from "./layout";
 import type { Component, ComponentGroup, Manifest } from "./manifest";
 import { squaresPerRoom } from "./manifest";
@@ -737,7 +737,8 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
       }),
       decks,
       fuel,
-      tickBox("doors and fittings", "Put in doors, airlocks and furniture as well", layoutFitted, (on) => (layoutFitted = on)),
+      tickBox("doors", "Put in a way to every room, a big door out of the hold, and an airlock for the crew", layoutFitted.doors, (on) => (layoutFitted = { ...layoutFitted, doors: on })),
+      tickBox("furniture", "Put a few pieces in each room to show what it is", layoutFitted.furniture, (on) => (layoutFitted = { ...layoutFitted, furniture: on })),
     ]);
   };
 
@@ -779,8 +780,8 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
 
   /** Whether the suggested layout draws the fuel, which a plan may leave off. FP 3.5. */
   let layoutFuel = true;
-  /** Whether it has doors and fittings. FP 7.9.4. */
-  let layoutFitted = false;
+  /** Whether it has doors, and furniture. FP 7.9.4. */
+  let layoutFitted: Fittings = { doors: false, furniture: false };
   /** The shape it is laid out to, if not the one that suits the hull. FP 7.9.3. */
   let layoutShape: LayoutShape | undefined;
 
@@ -816,7 +817,7 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
     deck = 0;
     openMenu = undefined;
     const laid = suggestLayout(host.manifest, plan().remembered, layoutDecks ?? suggestedDecks(host.manifest, layoutShape), layoutFuel, layoutShape);
-    commit(layoutFitted ? fitOut(host.manifest, laid) : laid);
+    commit(fitOut(host.manifest, laid, layoutFitted));
     fit();
   }
 

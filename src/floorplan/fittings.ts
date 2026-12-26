@@ -1,18 +1,20 @@
 /**
- * Doors and fittings for a suggested layout. FloorPlanSpec 7.9.4.
+ * Doors and furniture for a suggested layout. FloorPlanSpec 7.9.4.
  *
  * Works from the rooms as they are drawn: a way into each from the passage
- * beside it, cargo doors in the ship's side, airlocks where a passage meets
- * the hull, and library pieces to say what each room is. The fittings are a
- * token few, clear of the doors, for the designer to add to or clear away.
+ * beside it, and on until every room can be walked to; a big door from the hold
+ * out through the hull; an airlock for the crew; and library pieces to say what
+ * each room is. The pieces are a token few, clear of the doors, for the
+ * designer to add to or clear away.
  *
  * Positions here are in half squares until a fixture is made.
  */
 
+import { accessCells, joinsDecks } from "./check";
 import { regions, type Region } from "./geometry";
 import type { Component, Manifest } from "./manifest";
-import type { EdgeKind, Fixture, FloorPlan, Rotation } from "./plan";
-import { CORRIDOR, baseKey } from "./plan";
+import type { Deck, EdgeKind, Fixture, FloorPlan, Rotation, Slope } from "./plan";
+import { CORRIDOR, baseKey, cellKey, edgeSize, edgesOf, otherHalf, parseCell, partsOf, replaceDeck, slantOf, slopeOf, type Half, type Slant } from "./plan";
 import { footprint, symbolById } from "./symbols";
 
 type SideOf = "n" | "s" | "w" | "e";
@@ -29,6 +31,7 @@ interface Run {
 interface Room {
   readonly key: string;
   readonly component: Component | undefined;
+  /** Its whole cells: a slanted wall is no place for a piece, and seldom one for a door. */
   readonly cells: ReadonlySet<number>;
   /** The box round it: first and last column and row, the last not included. */
   readonly box: readonly [number, number, number, number];
@@ -74,7 +77,7 @@ function runsOf(cells: ReadonlySet<number>, beyond: (key: number) => boolean): R
 class Fitter {
   readonly fixtures: Fixture[] = [];
   /** Cells to keep clear, by the doors, and those something stands on. */
-  private readonly taken = new Set<number>();
+  readonly taken = new Set<number>();
 
   constructor(private readonly deck: number) {}
 
@@ -91,10 +94,23 @@ class Fitter {
     for (let i = 0; i < long; i++) for (let k = -2; k < 2; k++) this.taken.add(flat ? at(from + i, run.y + k) : at(run.x + k, from + i));
   }
 
-  /** A wall across a passage with a hatch in it. */
-  bulkhead(run: Run): void {
+  /** A door in a slanted wall. */
+  slanted(kind: EdgeKind, door: Slanted): void {
+    this.fixtures.push({ kind, deck: this.deck, ...door });
+    for (const key of edgesOf(door)) {
+      const [x, y] = key.split(",").map((v) => Number(v) * 2) as [number, number];
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) this.taken.add(at(x + i, y + j));
+    }
+  }
+
+  wall(run: Run): void {
     const flat = run.side === "n" || run.side === "s";
     this.fixtures.push({ kind: "wall", deck: this.deck, x: run.x / 2, y: run.y / 2, edge: flat ? "n" : "w", ...(run.long === 2 ? {} : { length: run.long / 2 }) });
+  }
+
+  /** A wall across a passage with a hatch in it. */
+  bulkhead(run: Run): void {
+    this.wall(run);
     this.door("iris", run, 2);
   }
 
@@ -212,102 +228,237 @@ function furnish(fit: Fitter, room: Room, outer: "n" | "s"): void {
   } else if (group !== "fuel") fit.drop(room, [["console", desk], ["sheet-computer", 0]], below);
 }
 
-/** The plan with its rooms' doors, the ship's airlocks and cargo doors, and what stands in the rooms. */
-export function fitOut(manifest: Manifest, plan: FloorPlan): FloorPlan {
-  const components = new Map(manifest.components.map((c) => [c.key, c]));
-  const fixtures: Fixture[] = [...plan.fixtures];
-  let locks = 0;
-  /** Where a hatch out could go, should no passage have the length for an airlock. */
-  let spare: { readonly deck: number; readonly run: Run } | undefined;
-  /** Or, where no passage reaches the hull at all, out of a room. */
-  let last: typeof spare;
+/** What is to be added to a layout. */
+export interface Fittings {
+  readonly doors: boolean;
+  readonly furniture: boolean;
+}
 
-  plan.decks.forEach((deck, i) => {
-    const fit = new Fitter(i);
-    const inside = new Map<number, string>();
-    const slanted = new Set<number>();
-    const roomOf = (region: Region): Room => {
+const isHold = (component: Component | undefined): boolean => component?.group === "cargo";
+/** How wide a door to put in a stretch of hull, in cells: up to six squares, with some wall either side if there is room. */
+const hullDoor = (long: number): number => Math.min(12, Math.floor((long >= 8 ? long - 2 : long) / 2) * 2);
+/** The least that will do for freight: two squares. */
+const FREIGHT = 4;
+
+/** A door in a slanted wall. */
+interface Slanted {
+  readonly x: number;
+  readonly y: number;
+  readonly edge: Slope;
+  readonly length: number;
+}
+
+/** The slants with a room on one side of them and something in particular, or nothing, on the other. */
+function slantsOf(squares: Region["squares"], beyond: (x: number, y: number, half: Half) => boolean): string[] {
+  return squares.flatMap(([x, y, half]) => (half !== undefined && beyond(x, y, otherHalf(half)) ? [`${x},${y},${slantOf(half)}`] : []));
+}
+
+/** The widest door there is room for along some slants, of more than `least` cells and no more than `most`. */
+function slantedDoor(slants: readonly string[], least: number, most: number): Slanted | undefined {
+  const wall = new Set(slants);
+  let best: Slanted | undefined;
+  for (const key of slants) {
+    const [x, y, slant] = key.split(",") as [string, string, Slant];
+    // Two to one, a door starts where the wall crosses a corner.
+    if (slant.endsWith("2")) continue;
+    const edge = slopeOf(slant);
+    const step = edge.length === 2 ? 2 : 1;
+    for (let long = step; long <= most; long += step) {
+      const length = long / 2;
+      const [wide, high] = edgeSize({ edge, length });
+      const door = { x: edge === "ut" ? Number(x) - wide + 0.5 : Number(x), y: edge === "u" || edge === "uf" ? Number(y) - high + 0.5 : Number(y), edge, length };
+      if (!edgesOf(door).every((e) => wall.has(e))) break;
+      if (long > least && length > (best?.length ?? 0)) best = door;
+    }
+  }
+  return best;
+}
+const hullSlants = (deck: Deck, squares: Region["squares"]): string[] => slantsOf(squares, (x, y, half) => deck.cells[cellKey(x, y, half)] === undefined);
+
+/**
+ * The plan with its hold out to the hull. Tanks often lie between the two, so
+ * the hold and the tanks change places, square for square: part of the hold
+ * goes the whole way out, and what is over of the rest goes to the tanks.
+ */
+function holdToHull(components: ReadonlyMap<string, Component>, plan: FloorPlan): FloorPlan {
+  interface Move {
+    readonly deck: number;
+    readonly score: number;
+    readonly cells: readonly (readonly [string, string])[];
+  }
+  let best: Move | undefined;
+  for (const [i, deck] of plan.decks.entries()) {
+    const out = (x: number, y: number) => deck.cells[cellKey(x / 2, y / 2)];
+    const cut = new Set(Object.keys(deck.cells).map(parseCell).filter((c) => c[2] !== undefined).map(([x, y]) => at(x * 2, y * 2)));
+    for (const { owner, squares } of regions(deck)) {
+      if (!isHold(components.get(baseKey(owner)))) continue;
+      const cells = new Set(squares.filter((c) => c[2] === undefined).map(([x, y]) => at(x * 2, y * 2)));
+      const open = runsOf(cells, (k) => out(...spot(k)) === undefined && !cut.has(k))[0]?.long ?? 0;
+      if (open >= FREIGHT || slantedDoor(hullSlants(deck, squares), FREIGHT - 1, 12) !== undefined) return plan;
+      for (const side of ["n", "s", "w", "e"] as const) {
+        const [dx, dy] = STEPS[side];
+        const flat = side === "n" || side === "s";
+        const cell = (a: number, b: number): readonly [number, number] => (flat ? [a, b * dy] : [b * dx, a]);
+        /** By how far along: where the hold starts, where it ends, and where the tank outside it meets the hull. */
+        const columns = new Map<number, readonly [number, number, number]>();
+        const spans = new Map<number, number[]>();
+        for (const key of cells) {
+          const [x, y] = spot(key);
+          const [a, b] = flat ? [x, y * dy] : [y, x * dx];
+          spans.set(a, [...(spans.get(a) ?? []), b]);
+        }
+        let tank = "";
+        for (const [a, list] of spans) {
+          const [from, to] = [Math.min(...list), Math.max(...list) + 1];
+          if (to - from !== list.length) continue;
+          let hull = to;
+          for (let o = out(...cell(a, hull)); o !== undefined && components.get(baseKey(o))?.group === "fuel"; o = out(...cell(a, hull))) [tank, hull] = [o, hull + 1];
+          if (hull > to && out(...cell(a, hull)) === undefined && !cut.has(at(...cell(a, hull)))) columns.set(a, [from, to, hull]);
+        }
+        for (const [start, [from, , hull]] of columns) {
+          const same = (a: number) => columns.get(a)?.[0] === from && columns.get(a)?.[2] === hull;
+          if (same(start - 1)) continue;
+          let end = start;
+          while (same(end)) end += 1;
+          const [long, deep] = [end - start, hull - from];
+          let area = 0;
+          for (let a = start; a < end; a++) area += columns.get(a)![1] - from;
+          // So many columns the whole way out, and the rest so deep, from one end or the other.
+          for (let wide = FREIGHT; wide <= long && wide * deep <= area; wide++) {
+            const rest = area - wide * deep;
+            for (let beside = rest === 0 ? 0 : 1; beside <= (rest === 0 ? 0 : long - wide); beside++) {
+              if (rest > 0 && (rest % beside !== 0 || rest / beside >= deep)) continue;
+              const shallow = rest === 0 ? 0 : rest / beside;
+              for (const last of [false, true]) {
+                const past = out(...cell(last ? end : start - 1, hull - 1));
+                const score =
+                  (rest === 0 ? 0 : wide + beside === long ? 1 : 2) + (rest > 0 && (shallow < 6 || beside < 3) ? 3 : 0) + (wide < 6 ? 5 : wide < 8 ? 2 : 0) +
+                  (past !== undefined && components.get(baseKey(past))?.group === "fuel" ? 0.5 : 0) + (wide % 2 === 0 ? 0 : 0.3) - squares.length / 1e6;
+                if (best !== undefined && score >= best.score) continue;
+                const moved: [string, string][] = [];
+                for (let n = 0; n < long; n++) {
+                  const a = last ? end - 1 - n : start + n;
+                  const keep = n < wide ? deep : n < wide + beside ? shallow : 0;
+                  for (let b = 0; b < deep; b++) {
+                    const [x, y] = cell(a, from + b);
+                    moved.push([cellKey(x / 2, y / 2), b < keep ? owner : tank]);
+                  }
+                }
+                best = { deck: i, score, cells: moved };
+              }
+            }
+          }
+          // Too little of it for that: a narrow way out from the passage, and what is left of it along the hull.
+          for (let neck = 2; best === undefined && neck <= long; neck++) {
+            for (let shelf = 2; shelf < deep; shelf++) {
+              const wide = (area - neck * (deep - shelf)) / shelf;
+              if (!Number.isInteger(wide) || wide < FREIGHT || wide < neck || wide > long) continue;
+              const moved: [string, string][] = [];
+              for (let n = 0; n < long; n++) {
+                for (let b = 0; b < deep; b++) {
+                  const [x, y] = cell(start + n, from + b);
+                  moved.push([cellKey(x / 2, y / 2), n < (b < deep - shelf ? neck : wide) ? owner : tank]);
+                }
+              }
+              // The deeper the room by the hull, the better.
+              best = { deck: i, score: 10 - shelf / deep, cells: moved };
+              if (shelf >= 4) break;
+            }
+          }
+        }
+      }
+    }
+  }
+  if (best === undefined) return plan;
+  return replaceDeck(plan, best.deck, { ...plan.decks[best.deck]!, cells: { ...plan.decks[best.deck]!.cells, ...Object.fromEntries(best.cells) } });
+}
+
+/** How much a room minds being walked through on the way to another. */
+function bother(component: Component | undefined, key: string): number {
+  if (key === CORRIDOR) return 0;
+  if (baseKey(key) === "staterooms") return 12;
+  const group = component?.group;
+  return group === "fuel" ? 20 : group === "weapons" ? 6 : key === "bridge" ? 5 : group === "cargo" || group === "craft" || baseKey(key) === "commonAreas" ? 2 : 3;
+}
+
+/** A deck being fitted out, and what is where on it. */
+class Floor {
+  readonly fit: Fitter;
+  readonly rooms: readonly Room[];
+  readonly squares: readonly Region["squares"][];
+  /** Which room each cell is in; one that a wall cuts in two is in neither. */
+  readonly roomAt = new Map<number, number>();
+  /** And which each part of a cut one is in. */
+  readonly partAt = new Map<string, number>();
+  /** Cells with anything in at all. */
+  readonly used = new Set<number>();
+  /** Cells inside an airlock. */
+  readonly lock = new Set<number>();
+  private readonly lifts = new Set<number>();
+
+  constructor(
+    readonly deck: number,
+    plan: FloorPlan,
+    components: ReadonlyMap<string, Component>,
+  ) {
+    this.fit = new Fitter(deck);
+    const found = regions(plan.decks[deck]!);
+    this.squares = found.map((r) => r.squares);
+    this.rooms = found.map((region, n) => {
       const cells = new Set<number>();
       let [x0, x1, y0, y1] = [Infinity, -Infinity, Infinity, -Infinity];
       for (const [cx, cy, half] of region.squares) {
         const [x, y] = [cx * 2, cy * 2];
-        inside.set(at(x, y), region.owner);
+        this.used.add(at(x, y));
         if (half !== undefined) {
-          slanted.add(at(x, y));
+          this.partAt.set(cellKey(cx, cy, half), n);
           continue;
         }
         cells.add(at(x, y));
+        this.roomAt.set(at(x, y), n);
         [x0, x1, y0, y1] = [Math.min(x0, x), Math.max(x1, x + 1), Math.min(y0, y), Math.max(y1, y + 1)];
       }
       return { key: region.owner, component: components.get(baseKey(region.owner)), cells, box: [x0, x1, y0, y1] };
-    };
-    const rooms = regions(deck).map(roomOf).filter((r) => r.cells.size > 0);
-    const lift = plan.fixtures.find((f) => f.deck === i && f.kind === "lift");
-    const onLift = (key: number): boolean => {
+    });
+    for (const f of plan.fixtures) if (f.deck === deck && joinsDecks(f)) for (const key of accessCells(f)) this.lifts.add(at(...(key.split(",").map((v) => Number(v) * 2) as [number, number])));
+  }
+
+  readonly outside = (key: number): boolean => !this.used.has(key);
+  readonly onLift = (key: number): boolean => this.lifts.has(key);
+  /** A passage anyone can stand in: not one end of it shut off as an airlock. */
+  readonly passage = (key: number): boolean => this.rooms[this.roomAt.get(key) ?? -1]?.key === CORRIDOR && !this.lock.has(key);
+
+  /** Ways into a room from the passages beside it. */
+  ways(room: Room): Run[] {
+    return runsOf(room.cells, this.passage).filter((r) => r.long >= 2);
+  }
+
+  /** A way into a room through a slanted wall, from the passage beside it. */
+  slantedWay(n: number): Slanted | undefined {
+    const passage = slantsOf(this.squares[n]!, (x, y, half) => this.rooms[this.partAt.get(cellKey(x, y, half)) ?? -1]?.key === CORRIDOR);
+    return slantedDoor(passage, 0, 2);
+  }
+
+  /** Shut some cells off as an airlock, unless that leaves a room beside them with no other way in. */
+  private shut(chamber: readonly number[]): boolean {
+    const beside = new Set(chamber.flatMap((key) => {
       const [x, y] = spot(key);
-      return lift !== undefined && x >= lift.x * 2 && x < lift.x * 2 + 2 && y >= lift.y * 2 && y < lift.y * 2 + 2;
-    };
-    const outside = (key: number) => !inside.has(key);
-    const passage = (key: number) => inside.get(key) === CORRIDOR && !slanted.has(key);
+      return Object.values(STEPS).map(([dx, dy]) => this.roomAt.get(at(x + dx, y + dy)) ?? -1);
+    }));
+    const had = [...beside].map((n) => this.rooms[n]).filter((r) => r !== undefined && r.key !== CORRIDOR && this.ways(r).length > 0) as Room[];
+    for (const key of chamber) this.lock.add(key);
+    if (had.every((r) => this.ways(r).length > 0)) return true;
+    for (const key of chamber) this.lock.delete(key);
+    return false;
+  }
 
-    const done = new Set<Room>();
-    const outer = new Map<Room, "n" | "s">();
-    for (const room of rooms) {
-      if (room.key === CORRIDOR) continue;
-      const { component, box: [x0, x1, y0, y1], cells } = room;
-      const group = component?.group;
-      const ways = runsOf(cells, passage).filter((r) => r.long >= 2);
-      const first = ways.find((r) => r.side === "n" || r.side === "s");
-      outer.set(room, first?.side === "n" ? "s" : "n");
-      // A cabin has its own way in, in a corner.
-      if (baseKey(room.key) === "staterooms" && x1 - x0 === 4 && y1 - y0 === 6 && cells.size === 24) {
-        const way = ways.find((r) => (r.side === "n" || r.side === "s") && r.long === 4);
-        if (way !== undefined) {
-          const above = way.side === "n";
-          fit.door("door", { ...way, x: above ? x0 : x0 + 2, long: 2 }, 2);
-          fit.put(room, "stateroom-1", x0, y0, above ? 180 : 0, true);
-          done.add(room);
-          continue;
-        }
-      }
-      const kind: EdgeKind = room.key === "bridge" || group === "weapons" || group === "fuel" || component?.key === "manoeuvre" ? "iris" : "door";
-      const large = group === "cargo" || group === "craft" || cells.size > 240;
-      if (ways.length > 0) {
-        // Big rooms have big doors, and a second where there is another long wall on a passage.
-        const wide = (r: Run) => (kind === "door" && large && r.long >= 12 ? 8 : kind === "door" && large && r.long >= 6 ? 4 : 2);
-        if (/^Workshop/.test(component?.label ?? "") && x1 - x0 === 8 && cells.size === 48 && first !== undefined && first.long === 8) fit.door(kind, { ...first, x: first.side === "n" ? x0 + 2 : x0 + 4, long: 2 }, 2);
-        else {
-          fit.door(kind, ways[0]!, wide(ways[0]!));
-          const second = group === "cargo" ? ways.slice(1).find((r) => r.long >= 12 && r.side !== ways[0]!.side) : undefined;
-          if (second !== undefined) fit.door(kind, second, wide(second));
-        }
-      } else {
-        // No passage beside it, so a way through from the next room.
-        const next = runsOf(cells, (k) => {
-          const owner = inside.get(k);
-          return owner !== undefined && !slanted.has(k) && components.get(baseKey(owner))?.group !== "fuel" && baseKey(owner) !== "staterooms";
-        }).find((r) => r.long >= 2);
-        if (next !== undefined) fit.door(kind, next, 2);
-      }
-      if (last === undefined && group !== "fuel" && group !== "weapons") {
-        const run = runsOf(cells, outside).find((r) => r.long >= 4 && (r.side === "n" || r.side === "s"));
-        if (run !== undefined) last = { deck: i, run };
-      }
-      // Doors out through the hull, for freight, craft and drones.
-      if (cells.size < 40 || !(group === "cargo" || group === "craft" || /Drones/.test(component?.label ?? ""))) continue;
-      const hull = runsOf(cells, outside).filter((r) => r.long >= 6);
-      const bow = group === "cargo" ? undefined : hull.find((r) => r.side === "w");
-      const sides = (["n", "s"] as const).map((side) => hull.find((r) => r.side === side)).filter((r) => r !== undefined);
-      for (const run of bow !== undefined ? [bow] : sides) fit.door("door", run, Math.min(12, Math.floor((run.long - 2) / 2) * 2));
-    }
-
-    // Airlocks, where a passage runs out to the hull.
-    for (const room of rooms) {
+  /** Airlocks where a passage runs out to the hull, up to so many. Gives the sides they are on. */
+  passageLocks(most: number): SideOf[] {
+    const sides: SideOf[] = [];
+    for (const room of this.rooms) {
       if (room.key !== CORRIDOR) continue;
-      for (const run of runsOf(room.cells, outside)) {
-        if (run.long < 2) continue;
-        spare ??= { deck: i, run };
-        if (run.long > 4 || locks >= 24) continue;
+      for (const run of runsOf(room.cells, this.outside)) {
+        if (run.long < 2 || run.long > 4 || sides.length >= most) continue;
         const [dx, dy] = STEPS[run.side];
         const flat = run.side === "n" || run.side === "s";
         /** A cell so far in from the hull and so far along the wall. */
@@ -315,22 +466,298 @@ export function fitOut(manifest: Manifest, plan: FloorPlan): FloorPlan {
         const lane = Array.from({ length: run.long }, (_, k) => k);
         const chamber = [0, 1, 2, 3].flatMap((deep) => lane.map((k) => cell(deep, k)));
         const beside = [0, 1, 2, 3].flatMap((deep) => [cell(deep, -1), cell(deep, run.long)]);
-        if (!chamber.every((k) => passage(k) && !onLift(k)) || beside.some(passage) || !lane.every((k) => passage(cell(4, k)))) continue;
-        fit.door("iris", run, 2);
-        fit.bulkhead(flat ? { ...run, y: run.y - dy * 4 } : { ...run, x: run.x - dx * 4 });
-        locks += 1;
+        if (!chamber.every((k) => this.passage(k) && !this.onLift(k)) || beside.some(this.passage) || !lane.every((k) => this.passage(cell(4, k)))) continue;
+        if (!this.shut(chamber)) continue;
+        this.fit.door("iris", run, 2);
+        this.fit.bulkhead(flat ? { ...run, y: run.y - dy * 4 } : { ...run, x: run.x - dx * 4 });
+        sides.push(run.side);
       }
     }
-
-    for (const room of rooms) if (room.key !== CORRIDOR && !done.has(room)) furnish(fit, room, outer.get(room)!);
-    fixtures.push(...fit.fixtures);
-  });
-
-  const out = spare ?? last;
-  if (locks === 0 && out !== undefined) {
-    const fit = new Fitter(out.deck);
-    fit.door("iris", out.run, 2);
-    fixtures.push(...fit.fixtures);
+    return sides;
   }
-  return { ...plan, fixtures };
+
+  /** An airlock walled off in a corner of a room, or of a passage, against the hull on one of some sides. */
+  walledLock(room: Room, sides: readonly SideOf[]): boolean {
+    for (const [wide, deep] of [[2, 4], [4, 2], [2, 2]] as const) {
+      if (room.cells.size < wide * deep * 3) continue;
+      for (const run of runsOf(room.cells, this.outside)) {
+        if (run.long < wide || !sides.includes(run.side)) continue;
+        const [dx, dy] = STEPS[run.side];
+        const flat = run.side === "n" || run.side === "s";
+        const ends = [0, run.long - wide];
+        for (const along of [...ends, ...Array.from({ length: Math.min(200, run.long - wide) }, (_, k) => k).filter((k) => !ends.includes(k))]) {
+          const [x, y] = flat ? [run.x + along, dy < 0 ? run.y : run.y - deep] : [dx < 0 ? run.x : run.x - deep, run.y + along];
+          const [w, h] = flat ? [wide, deep] : [deep, wide];
+          const chamber = Array.from({ length: w * h }, (_, k) => at(x + (k % w), y + Math.floor(k / w)));
+          const inside = new Set(chamber);
+          if (!chamber.every((k) => room.cells.has(k) && !this.fit.taken.has(k) && !this.onLift(k) && !this.lock.has(k))) continue;
+          // No slants beside it, where a wall would not meet them.
+          const round = [...Array.from({ length: w }, (_, k) => [at(x + k, y - 1), at(x + k, y + h)]), ...Array.from({ length: h }, (_, k) => [at(x - 1, y + k), at(x + w, y + k)])].flat();
+          if (round.some((k) => (this.used.has(k) && !this.roomAt.has(k)) || this.lock.has(k))) continue;
+          const walls = runsOf(inside, (k) => room.cells.has(k));
+          const opposite = { n: "s", s: "n", w: "e", e: "w" }[run.side];
+          const way = walls.filter((r) => r.long >= 2).sort((a, b) => Number(b.side === opposite) - Number(a.side === opposite))[0];
+          if (way === undefined || !this.whole(room, inside) || !this.shut(chamber)) continue;
+          for (const wall of walls) if (wall !== way) this.fit.wall(wall);
+          this.fit.bulkhead(way);
+          this.fit.door("iris", flat ? { ...run, x: run.x + along, long: wide } : { ...run, y: run.y + along, long: wide }, 2);
+          for (const k of chamber) this.fit.taken.add(k);
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  /** Whether the rest of a room is still all one room without some of its cells. */
+  private whole(room: Room, without: ReadonlySet<number>): boolean {
+    const left = new Set([...room.cells].filter((k) => !without.has(k) && !this.lock.has(k)));
+    const queue = [...left].slice(0, 1);
+    for (const key of queue) left.delete(key);
+    while (queue.length > 0) {
+      const [x, y] = spot(queue.pop()!);
+      for (const [dx, dy] of Object.values(STEPS)) if (left.delete(at(x + dx, y + dy))) queue.push(at(x + dx, y + dy));
+    }
+    return left.size === 0;
+  }
+
+  /** The stretches of wall between each two rooms, longest first. */
+  between(): { readonly a: number; readonly b: number; readonly run: Run; readonly slanted?: Slanted }[] {
+    const lines = new Map<string, number[]>();
+    for (const [key, a] of this.roomAt) {
+      if (this.lock.has(key)) continue;
+      const [x, y] = spot(key);
+      for (const side of ["s", "e"] as const) {
+        const next = side === "s" ? at(x, y + 1) : at(x + 1, y);
+        const b = this.roomAt.get(next);
+        if (b === undefined || b === a || this.lock.has(next)) continue;
+        const line = `${a},${b},${side},${side === "s" ? y + 1 : x + 1}`;
+        const list = lines.get(line);
+        if (list === undefined) lines.set(line, [side === "s" ? x : y]);
+        else list.push(side === "s" ? x : y);
+      }
+    }
+    const out: { a: number; b: number; run: Run; slanted?: Slanted }[] = [];
+    const slants = new Map<string, string[]>();
+    for (const [key, a] of this.partAt) {
+      const [x, y, half] = parseCell(key) as [number, number, Half];
+      const b = this.partAt.get(cellKey(x, y, otherHalf(half)));
+      if (b === undefined || b <= a) continue;
+      const pair = `${a},${b}`;
+      slants.set(pair, [...(slants.get(pair) ?? []), `${x},${y},${slantOf(half)}`]);
+    }
+    for (const [pair, wall] of slants) {
+      const [a, b] = pair.split(",").map(Number) as [number, number];
+      const slanted = slantedDoor(wall, 0, 2);
+      if (slanted !== undefined) out.push({ a, b, run: { side: "s", x: 0, y: 0, long: slanted.length * 2 }, slanted });
+    }
+    for (const [line, list] of lines) {
+      const [a, b, side, across] = line.split(",") as [string, string, SideOf, string];
+      list.sort((p, q) => p - q);
+      let from = 0;
+      for (let i = 1; i <= list.length; i++) {
+        if (i < list.length && list[i] === list[i - 1]! + 1) continue;
+        out.push({ a: Number(a), b: Number(b), run: { side, ...(side === "s" ? { x: list[from]!, y: Number(across) } : { x: Number(across), y: list[from]! }), long: i - from } });
+        from = i;
+      }
+    }
+    return out.sort((p, q) => q.run.long - p.run.long);
+  }
+}
+
+/** The kind of door a room has, and how wide in a stretch of wall. */
+const kindFor = ({ key, component }: Room): EdgeKind => (key === "bridge" || component?.group === "weapons" || component?.group === "fuel" || component?.key === "manoeuvre" ? "iris" : "door");
+function widthFor(room: Room, run: Run): number {
+  const large = room.component?.group === "cargo" || room.component?.group === "craft" || (room.key !== CORRIDOR && room.cells.size > 240);
+  return kindFor(room) === "door" && large ? (run.long >= 12 ? 8 : run.long >= 6 ? 4 : 2) : 2;
+}
+
+/** A way into each room on a deck, and out of the hull for freight, craft and drones. */
+function doors(floor: Floor, deck: Deck): void {
+  const { fit } = floor;
+  for (const [n, room] of floor.rooms.entries()) {
+    if (room.key === CORRIDOR || room.cells.size === 0) continue;
+    const { component, box: [x0, x1], cells } = room;
+    const group = component?.group;
+    const ways = floor.ways(room);
+    const first = ways.find((r) => r.side === "n" || r.side === "s");
+    const cabin = cabinWay(room, ways);
+    const kind = kindFor(room);
+    if (cabin !== undefined) fit.door("door", cabin, 2);
+    else if (ways.length > 0) {
+      // Big rooms have big doors, and a second where there is another long wall on a passage.
+      if (/^Workshop/.test(component?.label ?? "") && x1 - x0 === 8 && cells.size === 48 && first !== undefined && first.long === 8) fit.door(kind, { ...first, x: first.side === "n" ? x0 + 2 : x0 + 4, long: 2 }, 2);
+      else {
+        fit.door(kind, ways[0]!, widthFor(room, ways[0]!));
+        const second = group === "cargo" ? ways.slice(1).find((r) => r.long >= 12 && r.side !== ways[0]!.side) : undefined;
+        if (second !== undefined) fit.door(kind, second, widthFor(room, second));
+      }
+    } else if (floor.slantedWay(n) !== undefined) fit.slanted(kind, floor.slantedWay(n)!);
+    else {
+      // No passage beside it, so a way through from the next room.
+      const next = runsOf(cells, (k) => {
+        const other = floor.rooms[floor.roomAt.get(k) ?? -1];
+        return other !== undefined && !floor.lock.has(k) && other.component?.group !== "fuel" && baseKey(other.key) !== "staterooms";
+      }).find((r) => r.long >= 2);
+      if (next !== undefined) fit.door(kind, next, 2);
+    }
+    // Doors out through the hull, for freight, craft and drones.
+    if (!(isHold(component) || (cells.size >= 40 && (group === "craft" || /Drones/.test(component?.label ?? ""))))) continue;
+    const hull = runsOf(cells, floor.outside).filter((r) => r.long >= (isHold(component) ? FREIGHT : 6));
+    const bow = isHold(component) ? undefined : hull.find((r) => r.side === "w");
+    const sides = (["n", "s"] as const).map((side) => hull.find((r) => r.side === side)).filter((r) => r !== undefined);
+    const chosen = bow !== undefined ? [bow] : sides.length > 0 || !isHold(component) ? sides : hull.slice(0, 1);
+    for (const run of chosen) fit.door("door", run, hullDoor(run.long));
+    if (chosen.length > 0 || !isHold(component)) continue;
+    const slanted = slantedDoor(hullSlants(deck, floor.squares[n]!), 0, 12);
+    if (slanted !== undefined) fit.slanted("door", slanted);
+    else {
+      const small = runsOf(cells, floor.outside).find((r) => r.long >= 2);
+      if (small !== undefined) fit.door("door", small, small.long);
+    }
+  }
+}
+
+/** A cabin's own way in, in a corner, if it is the standard cabin beside a passage. */
+function cabinWay(room: Room, ways: readonly Run[]): Run | undefined {
+  const [x0, x1, y0, y1] = room.box;
+  if (baseKey(room.key) !== "staterooms" || x1 - x0 !== 4 || y1 - y0 !== 6 || room.cells.size !== 24) return undefined;
+  const way = ways.find((r) => (r.side === "n" || r.side === "s") && r.long === 4);
+  return way === undefined ? undefined : { ...way, x: way.side === "n" ? x0 : x0 + 2, long: 2 };
+}
+
+/** Doors more, until every room on every deck can be walked to from the others. */
+function joinUp(floors: readonly Floor[], plan: FloorPlan): void {
+  const starts: number[] = [];
+  let count = 0;
+  for (const floor of floors) {
+    starts.push(count);
+    count += floor.rooms.length;
+  }
+  const group = Array.from({ length: count }, (_, i) => i);
+  const find = (i: number): number => {
+    while (group[i] !== i) i = group[i] = group[group[i]!]!;
+    return i;
+  };
+  const join = (a: number | undefined, b: number | undefined) => {
+    if (a !== undefined && b !== undefined) group[find(a)] = find(b);
+  };
+  const roomOn = (deck: number, x: number, y: number): number | undefined => {
+    const n = floors[deck]!.roomAt.get(at(x, y));
+    return n === undefined ? undefined : starts[deck]! + n;
+  };
+  for (const { deck, fit } of floors) {
+    for (const f of fit.fixtures) {
+      if (!("edge" in f) || (f.kind !== "door" && f.kind !== "iris")) continue;
+      for (const key of edgesOf(f)) {
+        const [x, y, edge] = key.split(",");
+        const [cx, cy] = [Number(x) * 2, Number(y) * 2];
+        if (edge === "n") join(roomOn(deck, cx, cy), roomOn(deck, cx, cy - 1));
+        else if (edge === "w") join(roomOn(deck, cx, cy), roomOn(deck, cx - 1, cy));
+        else {
+          const [a, b] = partsOf(edge as Slant).map((half) => floors[deck]!.partAt.get(cellKey(Number(x), Number(y), half)));
+          if (a !== undefined && b !== undefined) join(starts[deck]! + a, starts[deck]! + b);
+        }
+      }
+    }
+  }
+  /** What a lift stands in, by where it is. */
+  const shafts = new Map<string, number>();
+  for (const f of plan.fixtures) {
+    if (!joinsDecks(f)) continue;
+    for (const key of accessCells(f)) {
+      const [x, y] = key.split(",").map((v) => Number(v) * 2) as [number, number];
+      const here = roomOn(f.deck, x, y);
+      if (here === undefined) continue;
+      join(here, shafts.get(key));
+      shafts.set(key, here);
+    }
+  }
+  const rooms = floors.flatMap((f) => f.rooms);
+  const minds = rooms.map((r) => bother(r.component, r.key));
+  const walls = floors.flatMap((floor, i) => floor.between().map((w) => ({ ...w, floor, a: starts[i]! + w.a, b: starts[i]! + w.b })));
+  // Out from the biggest part there is, by whichever door is least bother.
+  const size = new Map<number, number>();
+  const members = new Map<number, number[]>();
+  rooms.forEach((r, i) => {
+    const part = find(i);
+    size.set(part, (size.get(part) ?? 0) + r.cells.size);
+    members.set(part, [...(members.get(part) ?? []), i]);
+  });
+  const beside = new Map<number, typeof walls>();
+  for (const wall of walls) for (const i of [wall.a, wall.b]) beside.set(i, [...(beside.get(i) ?? []), wall]);
+  const main = [...size].sort((a, b) => b[1] - a[1])[0]?.[0];
+  if (main === undefined) return;
+  const reached = new Set<number>();
+  /** Doors there could be from what is reached so far, by how much bother they are. */
+  const could: { wall: (typeof walls)[number]; into: number }[][] = [];
+  const reach = (part: number) => {
+    const here = members.get(part)!;
+    for (const i of here) reached.add(i);
+    for (const from of here) {
+      for (const wall of beside.get(from) ?? []) {
+        const into = wall.a === from ? wall.b : wall.a;
+        if (!reached.has(into)) (could[minds[from]! * 10 + minds[into]! + (wall.run.long < 2 ? 500 : 0)] ??= []).push({ wall, into });
+      }
+    }
+  };
+  reach(main);
+  for (;;) {
+    const cost = could.findIndex((list) => list !== undefined && list.length > 0);
+    if (cost < 0) return;
+    // The walls come longest first.
+    const { wall, into } = could[cost]!.shift()!;
+    if (reached.has(into)) continue;
+    const pair = [rooms[wall.a]!, rooms[wall.b]!];
+    const kind = pair.some((r) => kindFor(r) === "iris") ? "iris" : "door";
+    if (wall.slanted !== undefined) wall.floor.fit.slanted(kind, wall.slanted);
+    else wall.floor.fit.door(kind, wall.run, widthFor(rooms[into]!, wall.run));
+    reach(find(into));
+  }
+}
+
+/** Somewhere for the crew to get out: an airlock if there is room for one anywhere, and if not a hatch. */
+function wayOut(floors: readonly Floor[], locks: readonly SideOf[], station: boolean): void {
+  // One among the drives is no way to board a ship.
+  if (locks.some((side) => station || side !== "e")) return;
+  const wanted: readonly SideOf[] = station ? ["n", "s", "w", "e"] : ["n", "s", "w"];
+  const rank = ({ key, component }: Room): number | undefined => {
+    const group = component?.group;
+    if (key === CORRIDOR) return 0;
+    if (group === "fuel" || group === "weapons" || baseKey(key) === "staterooms" || key === "manoeuvre") return undefined;
+    return group === "cargo" ? 1 : group === "craft" ? 2 : baseKey(key) === "commonAreas" ? 3 : group === "engineering" ? 5 : key === "bridge" ? 6 : 4;
+  };
+  const rooms = floors.flatMap((floor) => floor.rooms.map((room) => ({ floor, room, rank: rank(room) }))).filter((r) => r.rank !== undefined).sort((a, b) => a.rank! - b.rank! || b.room.cells.size - a.room.cells.size);
+  for (const { floor, room } of rooms) if (floor.walledLock(room, wanted)) return;
+  if (locks.length > 0) return;
+  for (const { floor, room } of rooms) {
+    const run = runsOf(room.cells, floor.outside).find((r) => r.long >= 2);
+    if (run !== undefined) return floor.fit.door("iris", run, 2);
+  }
+}
+
+/** The plan with a way into every room, a big door out of the hold and an airlock, and with what stands in the rooms, as asked for. */
+export function fitOut(manifest: Manifest, bare: FloorPlan, wanted: Fittings = { doors: true, furniture: true }): FloorPlan {
+  const components = new Map(manifest.components.map((c) => [c.key, c]));
+  const plan = wanted.doors ? holdToHull(components, bare) : bare;
+  const floors = plan.decks.map((_, i) => new Floor(i, plan, components));
+  if (wanted.doors) {
+    const locks: SideOf[] = [];
+    for (const floor of floors) locks.push(...floor.passageLocks(24 - locks.length));
+    for (const floor of floors) doors(floor, plan.decks[floor.deck]!);
+    wayOut(floors, locks, manifest.station === true);
+    joinUp(floors, plan);
+  }
+  if (wanted.furniture) {
+    for (const floor of floors) {
+      for (const room of floor.rooms) {
+        if (room.key === CORRIDOR || room.cells.size === 0) continue;
+        const ways = floor.ways(room);
+        const cabin = cabinWay(room, ways);
+        if (cabin !== undefined) floor.fit.put(room, "stateroom-1", room.box[0], room.box[2], cabin.side === "n" ? 180 : 0, true);
+        else furnish(floor.fit, room, ways.find((r) => r.side === "n" || r.side === "s")?.side === "n" ? "s" : "n");
+      }
+    }
+  }
+  return { ...plan, fixtures: [...plan.fixtures, ...floors.flatMap((f) => f.fit.fixtures)] };
 }

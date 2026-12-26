@@ -148,6 +148,8 @@ Built through FP6 on 2026-10-11. Section 11 lists what was settled by default an
 
 7.9.1 The lift is amidships, in the same place on every deck, beside a passage; where that falls in the hold, the hold is two, with a passage from side to side between them and one aft through the second. Walls are kept straight: what a room has over from whole columns goes to the passage it is beside, as an alcove, a lobby or a working space by the engines, and a passage is widened by it rather than a room stepped. Several breadths, numbers of passages, cuts of the bow and splits of the decks are tried, and the one kept has the squarest rooms, the fewest jogs in walls and in the ship's side, a hull near its shape's length for breadth, the least passage, and squares within the band of FP 5.3, which only craft too small for a passage are likely to miss. The number of decks is the designer's, in a box beside the button, which starts at one for a small ship and grows with it; a deck asked for that there is nothing to put on is left empty to draw on.
 
+7.9.1.1 **Decks much of a size.** On a ship of more than one deck, some or all of the engines go aft of the crew's rooms on the command deck, with tanks round them and part of the drive at its stern, so that no deck is much bigger than another. The hold, the berths and the bays stay on the lower decks. It is not done on a winged ship, whose lower deck is her body, or where the passages it takes would put the plan over FP 5.3.
+
 7.9.2 **Fuel tanks**, ticked to begin with, draws the fuel, which a plan may leave off (FP 3.5). The tanks go round the engines, which stand beside the passage and against the stern, out to the hull and ahead. Lounges and low berths of more than 24 squares are made into pairs of rooms, and each of several rooms of one line (FP 5.4.2) is a room of its own. Where a component is plainly one of the library's standard or fitted rooms at its size, the room takes that room's shape so the piece can be laid on it: every stateroom two squares by three, a workshop, medical bay, laboratory, briefing room or brig, and an air/raft's docking space a bay two squares by five.
 
 7.9.3 **Shape.** The ship is laid out to one of these, or to the one that suits her hull: a tapered bow if she is streamlined, and otherwise a box.
@@ -160,7 +162,15 @@ Built through FP6 on 2026-10-11. Section 11 lists what was settled by default an
 
 A ship that cannot be laid out to the shape asked for, such as a fighter with too little fuel for wings, is laid out as a box.
 
-7.9.4 **Doors and fittings**, not ticked to begin with, adds a door or an iris valve into every room from the passage, or from the next room where no passage meets it; wide ones for holds and berths, and out through the ship's side for freight, craft and drones; an airlock wherever a passage two squares deep and no more than two wide runs out to the hull, with a hatch out somewhere if there is none; and library pieces to say what each room is, clear of the doors. Without it the layout is floors and the lifts between decks, and the doors and pieces are the designer's to place.
+7.9.4 **Doors** and **furniture**, two boxes, neither ticked to begin with.
+
+- **A way to every room.** Each has a door or an iris valve from the passage, or from the next room where no passage meets it, wide ones for holds and berths, and slanted ones in slanted walls. Then doors are added until every room on every deck can be walked to from the rest, through as few cabins and tanks as can be.
+- **A big door for freight** out through the hull from the hold: up to six squares wide, both sides where the hold reaches both, and slanted where the hull is. Tanks that lie between the hold and the ship's side change places with part of the hold, square for square, so both keep their size. A winged ship's wings stop short of the hold if they can; where they cannot, freight goes by the passage.
+- **An airlock for the crew**: a chamber with an iris valve out and another in. There is one wherever a passage two squares deep and no more than two wide runs out to the hull, unless that shuts a room off, and if there is none but at the stern, one is walled off in a corner of a passage, a hold, a berth or a lounge. A craft too small for one has an iris valve in the hull.
+- **Berths and drones** have doors out through the hull as well.
+- **Furniture** is a few library pieces to say what each room is, clear of the doors.
+
+Without them the layout is floors and the lifts between decks, and the doors and pieces are the designer's to place.
 
 7.9.5 It replaces what is drawn, after asking, and Undo brings that back. It is a start to move about from, not a design.
 

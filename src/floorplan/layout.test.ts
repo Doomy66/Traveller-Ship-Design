@@ -278,7 +278,9 @@ describe("doors and fittings", () => {
     const m = manifest(design);
     const bare = fuelledLayoutOf(design);
     const plan = fitOut(m, bare);
-    expect(plan.decks).toEqual(bare.decks);
+    // The hold and the tanks may have changed places, but nothing has grown or gone.
+    expect(plan.decks.map((d) => Object.keys(d.cells).sort())).toEqual(bare.decks.map((d) => Object.keys(d.cells).sort()));
+    expect(check(m, plan).tallies).toEqual(check(m, bare).tallies);
     expect(check(m, plan).problems).toEqual(check(m, bare).problems);
     plan.decks.forEach((deck, i) => {
       const ways = plan.fixtures.filter((f) => f.deck === i && (f.kind === "door" || f.kind === "iris"));

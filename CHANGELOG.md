@@ -3,7 +3,7 @@
 The version in [package.json](package.json) is the one number that reaches a
 user. Dates are the day the release was tagged.
 
-## Unreleased
+## 2.12.0 — 2026-12-26
 
 Space stations, from High Guard's chapter on them.
 

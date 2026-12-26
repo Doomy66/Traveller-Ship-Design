@@ -7,7 +7,10 @@ import { describe, expect, it } from "vitest";
 import { controlCentreCost, controlCentreTons } from "../rules/index";
 import { parse, serialise } from "../io/save";
 import { manifest } from "../floorplan/manifest";
-import { suggestLayout, suggestedDecks, tooBigToLay } from "../floorplan/layout";
+import { check } from "../floorplan/check";
+import { hullFor } from "../floorplan/hull";
+import { shapesFor, suggestLayout, suggestedDecks, tooBigToLay } from "../floorplan/layout";
+import { STATION_SHAPES, type StationShape } from "../floorplan/stationlayout";
 import { STATIONS } from "../catalogue/index";
 import type { Design, SystemChoice } from "./design";
 import { sheet } from "./sheet";
@@ -145,10 +148,76 @@ describe("a ship", () => {
 });
 
 describe("a station's suggested layout", () => {
-  it.each(STATIONS.map((entry) => [entry.design.name, entry.design] as const))("%s has decks much of a size", (_, design) => {
+  const shapes = STATIONS.flatMap(({ design }) => STATION_SHAPES.map((shape) => [design.name, shape, design] as const));
+  it.each(shapes)("%s as a %s has everything at its size, in one piece, with a way to it", (_, shape, design) => {
     const about = manifest(design);
-    const plan = suggestLayout(about);
-    expect(plan.decks).toHaveLength(suggestedDecks(about));
+    const plan = suggestLayout(about, {}, undefined, true, shape);
+    expect(plan.decks).toHaveLength(suggestedDecks(about, shape));
+    const report = check(about, plan);
+    expect(report.cutOff).toEqual([]);
+    expect(report.tallies.filter((t) => t.target > 0 && t.status !== "met")).toEqual([]);
+    // A wheel is more passage than a small station should have.
+    const small = shape === "wheel" && design.hull.tons < 5_000;
+    expect(report.problems.map((p) => p.clause)).toEqual(small ? ["5.3"] : []);
+    // No cell is laid twice.
+    for (const deck of plan.decks) for (const key of Object.keys(deck.cells)) if (key.split(",").length === 3) expect(deck.cells[key.split(",").slice(0, 2).join(",")]).toBeUndefined();
+  }, 20_000);
+
+  /** Squares across a deck, along and down. */
+  const across = (cells: Readonly<Record<string, string>>): readonly [number, number] => {
+    const at = Object.keys(cells).map((key) => key.split(",").map(Number));
+    return [0, 1].map((i) => Math.max(...at.map((c) => c[i]!)) - Math.min(...at.map((c) => c[i]!)) + 0.5) as [number, number];
+  };
+  const highport = manifest(STATIONS[1]!.design);
+
+  it("is as high as it is wide for a cube", () => {
+    const { decks } = suggestLayout(highport, {}, undefined, true, "cube");
+    const [wide, deep] = across(decks[0]!.cells);
+    // Three metres to a deck, and a metre and a half to a square.
+    for (const side of [wide, deep]) expect(Math.abs(side / (decks.length * 2) - 1)).toBeLessThan(0.12);
+  });
+
+  it("has a cap over a stalk for a mushroom, with a bulb at its foot", () => {
+    const wide = suggestLayout(highport, {}, undefined, true, "mushroom").decks.map((d) => across(d.cells)[0]);
+    const [cap, stalk] = [Math.max(...wide), Math.min(...wide)];
+    expect(wide.indexOf(cap)).toBeLessThan(wide.length * 0.4);
+    expect(stalk).toBeLessThan(cap * 0.4);
+    expect(wide[0]!).toBeLessThan(cap * 0.75);
+    expect(wide.at(-2)!).toBeGreaterThan(stalk);
+  });
+
+  it("has a hole in the middle for a wheel, and a spindle above and below it", () => {
+    const { decks } = suggestLayout(highport, {}, undefined, true, "wheel");
+    const wide = decks.map((d) => across(d.cells)[0]);
+    expect(wide[0]!).toBeLessThan(Math.max(...wide) * 0.4);
+    expect(wide.at(-1)).toBe(wide[0]);
+    expect(Object.values(decks[0]!.cells)).toContain("bridge");
+    const hull = hullFor({ ...suggestLayout(highport, {}, undefined, true, "wheel") }, highport, {}, 0.05);
+    expect(hull).toBeDefined();
+  }, 20_000);
+
+  it("suits the hull, and only a station has a station's shapes", () => {
+    const decks = (over: Partial<Design>) => suggestedDecks(manifest(station(over)));
+    const hull = (configuration: Design["hull"]["configuration"], tons = 10_000) => ({ hull: { tons, configuration } });
+    const of = (shape: StationShape, over: Partial<Design>) => suggestedDecks(manifest(station(over)), shape);
+    expect(decks(hull("dispersedStructure"))).toBe(of("wheel", hull("dispersedStructure")));
+    expect(decks(hull("sphere"))).toBe(of("mushroom", hull("sphere")));
+    expect(decks(hull("standard"))).toBe(of("cube", hull("standard")));
+    expect(decks(hull("dispersedStructure", 2_000))).toBe(of("cube", hull("dispersedStructure", 2_000)));
+    expect(shapesFor({})).not.toContain("cube");
+    expect(shapesFor({ station: true })).toEqual(expect.arrayContaining([...STATION_SHAPES, "box"]));
+  });
+
+  it("does not grow to fill more decks than there is anything to put on", () => {
+    const small = manifest(STATIONS[0]!.design);
+    expect(check(small, suggestLayout(small, {}, 30, true, "wheel")).ship.target).toBe(4_000);
+    expect(suggestLayout(small, {}, 30, true, "wheel").decks.length).toBeLessThan(15);
+  }, 20_000);
+
+  it.each(STATIONS.map((entry) => [entry.design.name, entry.design] as const))("%s as a box has decks much of a size", (_, design) => {
+    const about = manifest(design);
+    const plan = suggestLayout(about, {}, undefined, false, "box");
+    expect(plan.decks).toHaveLength(suggestedDecks(about, "box"));
     const sizes = plan.decks.map((deck) => Object.keys(deck.cells).length).slice(1);
     expect(Math.min(...sizes)).toBeGreaterThan(Math.max(...sizes) * 0.6);
   }, 20_000);

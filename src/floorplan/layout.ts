@@ -29,6 +29,7 @@ import { SQUARES_PER_TON } from "./manifest";
 import type { Deck, Fixture, FloorPlan, Half, Owner } from "./plan";
 import { CORRIDOR, PLAN_VERSION, baseKey, cellKey, instanceOwner } from "./plan";
 import { symbolById } from "./symbols";
+import { STATION_SHAPES, layStation, stationDecks, type Item, type StationShape } from "./stationlayout";
 
 /** How deep the crew's rooms are, back from the passage: a stateroom's three squares. */
 const CABIN = 6;
@@ -44,7 +45,13 @@ const CONCOURSE = 240;
 const LARGEST = 250_000;
 /** The shapes the ship can be laid out to. FP 7.9.3. */
 export const LAYOUT_SHAPES = ["box", "taper", "wedge", "wings", "tube"] as const;
-export type LayoutShape = (typeof LAYOUT_SHAPES)[number];
+type ShipShape = (typeof LAYOUT_SHAPES)[number];
+export type LayoutShape = ShipShape | StationShape;
+
+const isStationShape = (shape: LayoutShape | undefined): shape is StationShape => STATION_SHAPES.some((s) => s === shape);
+
+/** Every shape there is for it: a station can have the shapes of ships as well. FP 7.9.3, 7.9.7. */
+export const shapesFor = (manifest: Pick<Manifest, "station">): readonly LayoutShape[] => (manifest.station === true ? [...STATION_SHAPES, ...LAYOUT_SHAPES] : LAYOUT_SHAPES);
 
 interface Outline {
   /** Length for beam the hull is drawn towards. */
@@ -56,7 +63,7 @@ interface Outline {
   /** The most passages side by side on the crew's decks. */
   readonly lanes: number;
 }
-const OUTLINES: Readonly<Record<LayoutShape, Outline>> = {
+const OUTLINES: Readonly<Record<ShipShape, Outline>> = {
   box: { slender: 2.6, bow: 0.6, slope: 1, lanes: 4 },
   taper: { slender: 2.6, bow: 0.4, slope: 0.5, lanes: 4 },
   wedge: { slender: 1.5, bow: 0.22, slope: 0.5, lanes: 4 },
@@ -310,7 +317,7 @@ interface Choice {
   readonly half: number;
   /** Fill in no odd corners with passage, for a ship with little room to spare. */
   readonly tight: boolean;
-  readonly shape: LayoutShape;
+  readonly shape: ShipShape;
   /** Rows more, or fewer, that the bow is cut back by than its shape has. */
   readonly cut: number;
 }
@@ -694,7 +701,7 @@ function layWings(floor: Floor, fuel: Piece, stern: number, half: number): boole
  * right across the ship, then the engines and the drive. `lift` is where a
  * lift should be, near enough, and `bows` where the crew's part ahead ends.
  */
-function layMain(floor: Floor, load: Load, from: number, half: number, lift: number | undefined, tight: boolean, shape: LayoutShape): void {
+function layMain(floor: Floor, load: Load, from: number, half: number, lift: number | undefined, tight: boolean, shape: ShipShape): void {
   // Bays that would leave one side much longer than the other go right across instead, biggest first.
   let bays = [...load.bays];
   const open: Piece[] = [];
@@ -1099,8 +1106,10 @@ const squaresIn = (parts: Parts): number => cellsIn([parts.bridge, ...parts.crew
  * The number of decks Suggest a layout offers for a ship: a small one is all on
  * one, and a bigger one grows taller as it grows longer and broader. FP 7.9.
  */
-export function suggestedDecks(manifest: Manifest): number {
+export function suggestedDecks(manifest: Manifest, wantedShape?: LayoutShape): number {
   const squares = squaresIn(partsOf(manifest, false));
+  const shape = wantedShape ?? shapeOf(manifest);
+  if (isStationShape(shape)) return stationDecks(shape, squares);
   return Math.max(1, Math.min(20, Math.round(Math.sqrt(squares / 350))));
 }
 
@@ -1109,14 +1118,60 @@ export function tooBigToLay(manifest: Manifest): boolean {
   return squaresIn(partsOf(manifest, true)) > LARGEST;
 }
 
+/** The shape that suits it: a ship's by its hull, and a station's by its hull and whether there is enough of it for a wheel. */
+function shapeOf(manifest: Manifest): LayoutShape {
+  if (manifest.station !== true) return manifest.configuration === "streamlined" ? "taper" : "box";
+  if (manifest.configuration === "sphere") return "mushroom";
+  return manifest.configuration === "dispersedStructure" && manifest.usableTons >= 5_000 ? "wheel" : "cube";
+}
+
+/** What a station has to lay, from command at the top to the plant at the bottom. FP 7.9.7. */
+function itemsOf(manifest: Manifest, parts: Parts): Item[] {
+  const labels = new Map(manifest.components.map((c) => [c.key, c]));
+  const order = (owner: Owner): number => {
+    const c = labels.get(baseKey(owner));
+    const label = c?.label ?? "";
+    if (c?.key === "commonAreas") return 1;
+    if (/^Residential/.test(label)) return 2;
+    if (/^Commercial/.test(label)) return 3;
+    if (c?.group === "craft") return 5;
+    if (/^(Docking Facility|Shipyard)/.test(label)) return 6;
+    return /Refinery|Refined|Smelter|Manufacturing|Fuel/.test(label) ? 8 : 4;
+  };
+  // A concourse can be any part of the common areas, so they go in as one.
+  const bays = new Map<Owner, Piece>();
+  for (const bay of parts.bays) {
+    const owner = baseKey(bay.owner) === "commonAreas" ? "commonAreas" : bay.owner;
+    bays.set(owner, { owner, cells: (bays.get(owner)?.cells ?? 0) + bay.cells });
+  }
+  const big = (piece: Piece | undefined): Item[] => (piece === undefined ? [] : [{ owner: piece.owner, cells: piece.cells, small: false, splits: !piece.owner.includes("#") && piece !== parts.bridge && labels.get(piece.owner)?.group !== "craft" }]);
+  const halls = [...bays.values()].sort((a, b) => order(a.owner) - order(b.owner));
+  return [
+    ...big(parts.bridge),
+    ...[...parts.crew, ...parts.mounts].map((p): Item => ({ owner: p.owner, cells: p.cells, small: true, splits: false, ...(p.shape === undefined ? {} : { shape: p.shape }) })),
+    ...halls.filter((b) => order(b.owner) < 7).flatMap(big),
+    ...big(parts.hold),
+    ...halls.filter((b) => order(b.owner) >= 7).flatMap(big),
+    ...big(parts.fuel),
+    ...parts.engines.flatMap(big),
+    ...big(parts.drive),
+  ];
+}
+
 /** A suggested plan for the manifest, keeping what the old plan remembered. */
 export function suggestLayout(manifest: Manifest, remembered: FloorPlan["remembered"] = {}, deckCount?: number, withFuel = false, wantedShape?: LayoutShape): FloorPlan {
-  const shape = wantedShape ?? (manifest.configuration === "streamlined" ? "taper" : "box");
+  const shape = wantedShape ?? shapeOf(manifest);
+  if (isStationShape(shape)) {
+    const laid = layStation(shape, itemsOf(manifest, partsOf(manifest, withFuel)), deckCount ?? suggestedDecks(manifest, shape), mostSquares(manifest, withFuel) * 4);
+    // Too little of it, or too few decks, for a shape like that.
+    if (laid === undefined) return suggestLayout(manifest, remembered, deckCount, withFuel, "box");
+    return { version: PLAN_VERSION, ...laid, tiles: [], remembered };
+  }
   const { slender, lanes: mostLanes } = OUTLINES[shape];
   // Wings are tanks, so a winged ship has its fuel drawn.
   const parts = partsOf(manifest, withFuel || shape === "wings");
   const squares = squaresIn(parts);
-  const wanted = Math.max(1, deckCount ?? suggestedDecks(manifest));
+  const wanted = Math.max(1, deckCount ?? suggestedDecks(manifest, shape));
   const crewArea = cellsIn([parts.bridge, ...parts.crew, ...parts.mounts]) / 4;
   const wings = shape === "wings" ? (parts.fuel?.cells ?? 0) / 4 : 0;
   const mainArea = squares - crewArea - wings;

@@ -164,7 +164,15 @@ A ship that cannot be laid out to the shape asked for, such as a fighter with to
 
 7.9.5 It replaces what is drawn, after asking, and Undo brings that back. It is a start to move about from, not a design.
 
-7.9.6 **A space station** (ShipSpec 4.16) has its decks filled about as evenly as one another, however few of them are its crew's, and common areas of 240 squares or more are made into concourses of about that size. Anything of more than 250,000 squares, about 125,000 tons, is not laid out: a browser could not draw it.
+7.9.6 **A space station laid out as a ship** has its decks filled about as evenly as one another, however few of them are its crew's, and common areas of 240 squares or more are made into concourses of about that size. Any shape of more than 250,000 squares, about 125,000 tons, is not laid out: a browser could not draw it.
+
+7.9.7 **A station's own shapes.** A space station (ShipSpec 4.16) has no bow and no stern, so it has shapes of its own as well as a ship's. Unless one is chosen, a dispersed structure of 5,000 tons or more is a wheel, a sphere is a mushroom, and anything else is a cube. The number of decks offered is the one that gives the shape its proportions, up to 40.
+
+- **Cube**: square decks, and as high as it is wide.
+- **Mushroom**: a stepped dome of eight-sided decks over a stalk, with a bulb at its foot.
+- **Wheel**: an eight-sided ring joined by four spokes to a spindle, which stands above and below it. Every deck of the ring has four lifts, and the spokes are on its middle one. Under about 5,000 tons a wheel takes more passage than FP 5.3 allows, and the plan says so.
+
+Decks are laid from the top: command, then small rooms in rows three squares deep, common areas, homes and trade, craft, docks and yards, cargo, and the plant at the bottom. A wheel has command at the head of its spindle with the plant below it, and everything else in the ring. Rows are straight or at 45 degrees and rooms are cut across them, so each comes out at its size. Something too big for one place, such as a docking facility, goes on in the next row or on the next deck. If the shape cannot be made the station is a box, and one asked for on more decks than it has anything to put on has fewer.
 
 ## 8. Drawing
 

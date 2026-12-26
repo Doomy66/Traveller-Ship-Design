@@ -35,7 +35,7 @@ import { bounds, middleOf, regions, storedEdge, walls } from "./geometry";
 import type { IconName } from "./icons";
 import { icon } from "./icons";
 import { fitOut } from "./fittings";
-import { LAYOUT_SHAPES, suggestedDecks, suggestLayout, tooBigToLay, type LayoutShape } from "./layout";
+import { shapesFor, suggestedDecks, suggestLayout, tooBigToLay, type LayoutShape } from "./layout";
 import type { Component, ComponentGroup, Manifest } from "./manifest";
 import { squaresPerRoom } from "./manifest";
 import type { AccessKind, Cell, EdgeFixture, EdgeKind, Fixture, FloorPlan, Group, Owner, PlacedTile, Rotation, Stretch } from "./plan";
@@ -717,19 +717,25 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
 
   /** The button that lays the ship out, and how many decks to use. */
   const suggestRow = () => {
+    let decks = decksBox();
     const fuel = tickBox("fuel tanks", "Draw the fuel tanks as well, round the engines, or as the wings of a winged ship", layoutFuel || layoutShape === "wings", (on) => (layoutFuel = on));
     const fuelBox = fuel.querySelector("input")!;
     fuelBox.disabled = layoutShape === "wings";
     return el("div", { class: "fp-suggest" }, [
       button("Suggest a layout", suggest, {
-        title: "Lay the whole ship out, bridge to drives, to change from there. Undo puts back what was here.",
+        title: `Lay the whole ${host.manifest.station === true ? "station" : "ship"} out, to change from there. Undo puts back what was here.`,
       }),
       shapeBox(() => {
         // Wings are tanks, so they come with the fuel drawn.
         fuelBox.disabled = layoutShape === "wings";
         fuelBox.checked = layoutFuel || layoutShape === "wings";
+        // A shape has a number of decks that suits it.
+        if (host.manifest.station === true) layoutDecks = undefined;
+        const next = decksBox();
+        decks.replaceWith(next);
+        decks = next;
       }),
-      decksBox(),
+      decks,
       fuel,
       tickBox("doors and fittings", "Put in doors, airlocks and furniture as well", layoutFitted, (on) => (layoutFitted = on)),
     ]);
@@ -740,7 +746,7 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
     start.hidden = !nothingDrawn() || tool.kind !== "move" || !piecesShown;
     if (start.hidden) return;
     start.replaceChildren(
-      el("h2", {}, ["Lay the ship out"]),
+      el("h2", {}, [host.manifest.station === true ? "Lay the station out" : "Lay the ship out"]),
       el("p", {}, ["Start from a layout made for you, every room placed and sized, and move things about from there:"]),
       suggestRow(),
       el("p", {}, ["Or draw your own: pick a component from the list and drag its room out on the grid. The size shows as you go."]),
@@ -752,19 +758,20 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
 
   /** The number of decks for Suggest a layout, filled with the number that suits the ship. */
   function decksBox(): HTMLElement {
-    const offered = suggestedDecks(host.manifest);
+    const offered = suggestedDecks(host.manifest, layoutShape);
+    const most = host.manifest.station === true ? 40 : 20;
     const box = el("input", {
       class: "fp-decks",
       type: "number",
       min: "1",
-      max: "20",
+      max: String(most),
       value: String(layoutDecks ?? offered),
       "aria-label": "Decks for the suggested layout",
-      title: `Decks for the suggested layout; ${offered} suits this ship`,
+      title: `Decks for the suggested layout; ${offered} suits this ${host.manifest.station === true ? "station" : "ship"}`,
     }) as HTMLInputElement;
     box.addEventListener("change", () => {
       const n = Math.round(Number(box.value));
-      layoutDecks = Number.isFinite(n) && n >= 1 && n !== offered ? Math.min(20, n) : undefined;
+      layoutDecks = Number.isFinite(n) && n >= 1 && n !== offered ? Math.min(most, n) : undefined;
       box.value = String(layoutDecks ?? offered);
     });
     return el("label", { class: "fp-decks-label" }, [box, " decks"]);
@@ -777,7 +784,7 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
   /** The shape it is laid out to, if not the one that suits the hull. FP 7.9.3. */
   let layoutShape: LayoutShape | undefined;
 
-  const SHAPE_NAMES: Readonly<Record<LayoutShape, string>> = { box: "Box", taper: "Tapered bow", wedge: "Wedge", wings: "Winged", tube: "Tube" };
+  const SHAPE_NAMES: Readonly<Record<LayoutShape, string>> = { box: "Box", taper: "Tapered bow", wedge: "Wedge", wings: "Winged", tube: "Tube", cube: "Cube", mushroom: "Mushroom", wheel: "Wheel" };
 
   function tickBox(name: string, title: string, on: boolean, change: (on: boolean) => void): HTMLElement {
     const box = el("input", { type: "checkbox" }) as HTMLInputElement;
@@ -787,13 +794,13 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
   }
 
   function shapeBox(changed: () => void): HTMLElement {
-    const box = el("select", { "aria-label": "Shape of the suggested layout", title: "The shape of the ship; the first suits her hull" }, [
+    const box = el("select", { "aria-label": "Shape of the suggested layout", title: host.manifest.station === true ? "The shape of the station; the first suits its hull" : "The shape of the ship; the first suits her hull" }, [
       el("option", { value: "" }, ["Shape to suit"]),
-      ...LAYOUT_SHAPES.map((shape) => el("option", { value: shape }, [SHAPE_NAMES[shape]])),
+      ...shapesFor(host.manifest).map((shape) => el("option", { value: shape }, [SHAPE_NAMES[shape]])),
     ]) as HTMLSelectElement;
     box.value = layoutShape ?? "";
     box.addEventListener("change", () => {
-      layoutShape = LAYOUT_SHAPES.find((s) => s === box.value);
+      layoutShape = shapesFor(host.manifest).find((s) => s === box.value);
       changed();
     });
     return box;
@@ -808,7 +815,7 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
     if (!nothingDrawn() && !confirm("Replace this plan with a suggested layout? Undo will bring it back.")) return;
     deck = 0;
     openMenu = undefined;
-    const laid = suggestLayout(host.manifest, plan().remembered, layoutDecks ?? suggestedDecks(host.manifest), layoutFuel, layoutShape);
+    const laid = suggestLayout(host.manifest, plan().remembered, layoutDecks ?? suggestedDecks(host.manifest, layoutShape), layoutFuel, layoutShape);
     commit(layoutFitted ? fitOut(host.manifest, laid) : laid);
     fit();
   }

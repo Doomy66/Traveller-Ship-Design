@@ -401,7 +401,7 @@ const lumps = (u: number, v: number, w: number) =>
  * A hull for the plan, or nothing when there is nothing laid out. `detail`
  * scales how finely it is measured: less than 1 is quicker and has fewer faces.
  */
-export function hullFor(plan: FloorPlan, manifest: Pick<Manifest, "usableTons" | "configuration" | "components">, exterior: Exterior = plan.exterior ?? {}, detail = 1): Hull | undefined {
+export function hullFor(plan: FloorPlan, manifest: Pick<Manifest, "usableTons" | "configuration" | "components" | "station">, exterior: Exterior = plan.exterior ?? {}, detail = 1): Hull | undefined {
   const points = GRID * detail;
   const [hx, hy] = heading(plan);
   const cells: ShipCell[] = [];
@@ -467,7 +467,7 @@ export function hullFor(plan: FloorPlan, manifest: Pick<Manifest, "usableTons" |
   const margin = style.margin + fuller;
 
   // A ship built as a ring or a lattice is open in the middle; in any other, a gap in the plan is something left off it.
-  const hole = manifest.configuration === "dispersedStructure" ? 24 : Infinity;
+  const hole = manifest.configuration === "dispersedStructure" || manifest.station === true ? 24 : Infinity;
   const outlined = (r: Raster, close: number): Outline | undefined => {
     const loops = trace(r.closed(close / CELL, hole))
       .map((loop) => curved(straightened(loop, style.straighten / CELL), style.curve))

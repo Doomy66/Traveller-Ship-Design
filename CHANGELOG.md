@@ -11,7 +11,7 @@ Space stations, from High Guard's chapter on them.
 - **Fit it out.** Residential and commercial zones, docking facilities, shipyards, fuel and mineral refineries, manufacturing plants, smelters and communications relays head its list of systems.
 - **See what it does.** The sheet gives the ships it docks and builds, its residents, what it makes in a day, and the class of starport it is fit for, with what the next class wants.
 - **Two to open**: a 2,000-ton waystation and a 12,000-ton highport.
-- **Suggest a layout** draws stations too, up to about 125,000 tons.
+- **Suggest a layout** has shapes for stations: a cube, a mushroom of a domed cap on a stalk, and a wheel of a ring, four spokes and a spindle. They work up to about 125,000 tons, and the 3D view shows them.
 
 ## 2.11.0 — 2026-12-24
 

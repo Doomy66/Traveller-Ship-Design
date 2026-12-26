@@ -1,7 +1,7 @@
 {
   "name": "Leviathan Merchant Cruiser",
-  "notes": "An armed eighteen-hundred-ton trading ship sent beyond the frontier on long speculative voyages, carrying its own shuttle, pinnace and lifeboats because it cannot count on a starport. Laser and missile turrets keep raiders honest. Source: https://wiki.travellerrpg.com/Leviathan_class_Merchant_Cruiser (Classic Traveller; re-built to High Guard 2022).",
   "tl": 13,
+  "notes": "An armed eighteen-hundred-ton trading ship sent beyond the frontier on long speculative voyages, carrying its own shuttle, pinnace and lifeboats because it cannot count on a starport. Laser and missile turrets keep raiders honest. Source: https://wiki.travellerrpg.com/Leviathan_class_Merchant_Cruiser (Classic Traveller; re-built to High Guard 2022).",
   "standardDesign": true,
   "hull": {
     "tons": 1800,
@@ -133,7 +133,6 @@
   "version": 1,
   "floorPlan": {
     "version": 2,
-    "firstDeck": "bottom",
     "decks": [
       {
         "name": "Deck 1",
@@ -15115,766 +15114,832 @@
     "fixtures": [
       {
         "kind": "door",
+        "edge": "n",
         "deck": 0,
         "x": 10,
-        "y": 32,
-        "edge": "n"
+        "y": 32
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 0,
         "x": 7,
-        "y": 32,
-        "edge": "w"
+        "y": 32
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 0,
         "x": 9,
-        "y": 33,
-        "edge": "w"
+        "y": 33
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 0,
         "x": 12,
-        "y": 33,
-        "edge": "w"
+        "y": 33
       },
       {
         "kind": "door",
+        "edge": "n",
         "deck": 0,
         "x": 10,
-        "y": 35,
-        "edge": "n"
+        "y": 35
       },
       {
         "kind": "door",
+        "edge": "n",
         "deck": 1,
         "x": 8,
-        "y": 29,
-        "edge": "n"
+        "y": 29
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 1,
         "x": 8,
-        "y": 29,
-        "edge": "w"
+        "y": 29
       },
       {
         "kind": "door",
+        "edge": "n",
         "deck": 2,
         "x": 10,
-        "y": 27,
-        "edge": "n"
+        "y": 27
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 2,
         "x": 5,
-        "y": 29,
-        "edge": "w"
+        "y": 29
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 2,
         "x": 6,
-        "y": 29,
-        "edge": "w"
+        "y": 29
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 2,
         "x": 7,
-        "y": 34,
-        "edge": "w"
+        "y": 34
       },
       {
         "kind": "door",
+        "edge": "n",
         "deck": 3,
         "x": 10,
-        "y": 2,
-        "edge": "n"
+        "y": 2
       },
       {
         "kind": "door",
+        "edge": "n",
         "deck": 3,
         "x": 10,
-        "y": 4,
-        "edge": "n"
+        "y": 4
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 3,
         "x": 5,
-        "y": 4,
-        "edge": "w"
+        "y": 4
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 3,
         "x": 5,
-        "y": 6,
-        "edge": "w"
+        "y": 6
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 3,
         "x": 5,
-        "y": 8,
-        "edge": "w"
+        "y": 8
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 3,
         "x": 16,
-        "y": 4,
-        "edge": "w"
+        "y": 4
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 3,
         "x": 16,
-        "y": 6,
-        "edge": "w"
+        "y": 6
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 3,
         "x": 16,
-        "y": 8,
-        "edge": "w"
+        "y": 8
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 3,
         "x": 15,
-        "y": 8,
-        "edge": "w"
+        "y": 8
       },
       {
         "kind": "door",
+        "edge": "n",
         "deck": 3,
         "x": 5,
-        "y": 10,
-        "edge": "n"
+        "y": 10
       },
       {
         "kind": "door",
+        "edge": "n",
         "deck": 3,
         "x": 15,
-        "y": 10,
-        "edge": "n"
+        "y": 10
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 3,
         "x": 19,
-        "y": 16,
-        "edge": "w"
+        "y": 16
       },
       {
         "kind": "door",
-        "deck": 3,
-        "x": 19,
-        "y": 28,
-        "edge": "w"
-      },
-      {
-        "kind": "door",
+        "edge": "n",
         "deck": 3,
         "x": 10,
-        "y": 29,
-        "edge": "n"
+        "y": 29
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 3,
         "x": 4,
-        "y": 32,
-        "edge": "w"
+        "y": 32
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 3,
         "x": 4,
-        "y": 12,
-        "edge": "w"
+        "y": 12
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 3,
         "x": 17,
-        "y": 13,
-        "edge": "w"
+        "y": 13
       },
       {
         "kind": "door",
+        "edge": "n",
         "deck": 4,
         "x": 10,
-        "y": 29,
-        "edge": "n"
+        "y": 29
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 4,
         "x": 9,
-        "y": 0,
-        "edge": "w"
+        "y": 0
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 4,
         "x": 11,
-        "y": 0,
-        "edge": "w"
+        "y": 0
       },
       {
         "kind": "door",
+        "edge": "n",
         "deck": 4,
         "x": 10,
-        "y": 2,
-        "edge": "n"
+        "y": 2
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 4,
         "x": 19,
-        "y": 16,
-        "edge": "w"
+        "y": 16
       },
       {
         "kind": "door",
+        "edge": "n",
         "deck": 4,
         "x": 10,
-        "y": 35,
-        "edge": "n"
+        "y": 35
       },
       {
         "kind": "door",
+        "edge": "n",
         "deck": 4,
         "x": 10,
-        "y": 40,
-        "edge": "n"
+        "y": 40
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 4,
         "x": 8,
-        "y": 42,
-        "edge": "w"
+        "y": 42
       },
       {
         "kind": "door",
+        "edge": "n",
         "deck": 5,
         "x": 10,
-        "y": 8,
-        "edge": "n"
+        "y": 8
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 5,
         "x": 9,
-        "y": 9,
-        "edge": "w"
+        "y": 9
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 5,
         "x": 9,
-        "y": 10,
-        "edge": "w"
+        "y": 10
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 5,
         "x": 9,
-        "y": 13,
-        "edge": "w"
+        "y": 13
       },
       {
         "kind": "door",
+        "edge": "n",
         "deck": 5,
         "x": 10,
-        "y": 15,
-        "edge": "n"
+        "y": 15
       },
       {
         "kind": "door",
+        "edge": "n",
         "deck": 5,
         "x": 8,
-        "y": 17,
-        "edge": "n"
+        "y": 17
       },
       {
         "kind": "door",
+        "edge": "n",
         "deck": 5,
         "x": 12,
-        "y": 17,
-        "edge": "n"
+        "y": 17
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 5,
         "x": 8,
-        "y": 18,
-        "edge": "w"
+        "y": 18
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 5,
         "x": 8,
-        "y": 20,
-        "edge": "w"
+        "y": 20
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 5,
         "x": 8,
-        "y": 22,
-        "edge": "w"
+        "y": 22
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 5,
         "x": 13,
-        "y": 18,
-        "edge": "w"
+        "y": 18
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 5,
         "x": 13,
-        "y": 20,
-        "edge": "w"
+        "y": 20
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 5,
         "x": 13,
-        "y": 22,
-        "edge": "w"
+        "y": 22
       },
       {
         "kind": "door",
+        "edge": "n",
         "deck": 5,
         "x": 10,
-        "y": 23,
-        "edge": "n"
+        "y": 23
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 5,
         "x": 8,
-        "y": 24,
-        "edge": "w"
+        "y": 24
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 5,
         "x": 9,
-        "y": 24,
-        "edge": "w"
+        "y": 24
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 5,
         "x": 13,
-        "y": 24,
-        "edge": "w"
+        "y": 24
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 5,
         "x": 8,
-        "y": 26,
-        "edge": "w"
+        "y": 26
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 5,
         "x": 9,
-        "y": 26,
-        "edge": "w"
+        "y": 26
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 5,
         "x": 13,
-        "y": 26,
-        "edge": "w"
+        "y": 26
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 5,
         "x": 8,
-        "y": 28,
-        "edge": "w"
+        "y": 28
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 5,
         "x": 9,
-        "y": 28,
-        "edge": "w"
+        "y": 28
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 5,
         "x": 13,
-        "y": 28,
-        "edge": "w"
+        "y": 28
       },
       {
         "kind": "door",
+        "edge": "n",
         "deck": 5,
         "x": 10,
-        "y": 31,
-        "edge": "n"
+        "y": 31
       },
       {
         "kind": "door",
+        "edge": "n",
         "deck": 5,
         "x": 10,
-        "y": 38,
-        "edge": "n"
+        "y": 38
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 5,
         "x": 8,
-        "y": 40,
-        "edge": "w"
+        "y": 40
       },
       {
         "kind": "door",
+        "edge": "n",
         "deck": 6,
         "x": 10,
-        "y": 17,
-        "edge": "n"
+        "y": 17
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 6,
         "x": 7,
-        "y": 19,
-        "edge": "w"
+        "y": 19
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 6,
         "x": 8,
-        "y": 19,
-        "edge": "w"
+        "y": 19
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 6,
         "x": 11,
-        "y": 19,
-        "edge": "w"
+        "y": 19
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 6,
         "x": 14,
-        "y": 19,
-        "edge": "w"
+        "y": 19
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 6,
         "x": 8,
-        "y": 22,
-        "edge": "w"
+        "y": 22
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 6,
         "x": 13,
-        "y": 22,
-        "edge": "w"
+        "y": 22
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 6,
         "x": 8,
-        "y": 24,
-        "edge": "w"
+        "y": 24
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 6,
         "x": 13,
-        "y": 24,
-        "edge": "w"
+        "y": 24
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 6,
         "x": 8,
-        "y": 26,
-        "edge": "w"
+        "y": 26
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 6,
         "x": 13,
-        "y": 26,
-        "edge": "w"
+        "y": 26
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 6,
         "x": 8,
-        "y": 28,
-        "edge": "w"
+        "y": 28
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 6,
         "x": 13,
-        "y": 28,
-        "edge": "w"
+        "y": 28
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 6,
         "x": 8,
-        "y": 30,
-        "edge": "w"
+        "y": 30
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 6,
         "x": 13,
-        "y": 30,
-        "edge": "w"
+        "y": 30
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 6,
         "x": 8,
-        "y": 32,
-        "edge": "w"
+        "y": 32
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 6,
         "x": 13,
-        "y": 32,
-        "edge": "w"
+        "y": 32
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 6,
         "x": 9,
-        "y": 26,
-        "edge": "w"
+        "y": 26
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 6,
         "x": 12,
-        "y": 26,
-        "edge": "w"
+        "y": 26
       },
       {
         "kind": "door",
+        "edge": "n",
         "deck": 6,
         "x": 10,
-        "y": 35,
-        "edge": "n"
+        "y": 35
       },
       {
         "kind": "door",
+        "edge": "n",
         "deck": 7,
         "x": 10,
-        "y": 25,
-        "edge": "n"
+        "y": 25
       },
       {
         "kind": "door",
+        "edge": "n",
         "deck": 7,
         "x": 8,
-        "y": 33,
-        "edge": "n"
+        "y": 33
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 7,
         "x": 10,
-        "y": 34,
-        "edge": "w"
+        "y": 34
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 7,
         "x": 14,
-        "y": 34,
-        "edge": "w"
+        "y": 34
       },
       {
         "kind": "door",
+        "edge": "n",
         "deck": 7,
         "x": 10,
-        "y": 37,
-        "edge": "n"
+        "y": 37
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 7,
         "x": 7,
-        "y": 39,
-        "edge": "w"
+        "y": 39
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 7,
         "x": 14,
-        "y": 39,
-        "edge": "w"
+        "y": 39
       },
       {
         "kind": "lift",
+        "rotation": 0,
         "deck": 0,
         "x": 10,
-        "y": 32,
-        "rotation": 0
+        "y": 32
       },
       {
         "kind": "lift",
+        "rotation": 0,
         "deck": 1,
         "x": 10,
-        "y": 32,
-        "rotation": 0
+        "y": 32
       },
       {
         "kind": "lift",
+        "rotation": 0,
         "deck": 1,
         "x": 8,
-        "y": 31,
-        "rotation": 0
+        "y": 31
       },
       {
         "kind": "lift",
+        "rotation": 0,
         "deck": 2,
         "x": 8,
-        "y": 31,
-        "rotation": 0
+        "y": 31
       },
       {
         "kind": "lift",
+        "rotation": 0,
         "deck": 2,
         "x": 5,
-        "y": 29,
-        "rotation": 0
+        "y": 29
       },
       {
         "kind": "lift",
+        "rotation": 0,
         "deck": 3,
         "x": 5,
-        "y": 29,
-        "rotation": 0
+        "y": 29
       },
       {
         "kind": "lift",
+        "rotation": 0,
         "deck": 3,
         "x": 5,
-        "y": 5,
-        "rotation": 0
+        "y": 5
       },
       {
         "kind": "lift",
+        "rotation": 0,
         "deck": 4,
         "x": 5,
-        "y": 5,
-        "rotation": 0
+        "y": 5
       },
       {
         "kind": "lift",
+        "rotation": 0,
         "deck": 3,
         "x": 19,
-        "y": 16,
-        "rotation": 0
+        "y": 16
       },
       {
         "kind": "lift",
+        "rotation": 0,
         "deck": 4,
         "x": 19,
-        "y": 16,
-        "rotation": 0
+        "y": 16
       },
       {
         "kind": "lift",
+        "rotation": 0,
         "deck": 3,
         "x": 10,
-        "y": 29,
-        "rotation": 0
+        "y": 29
       },
       {
         "kind": "lift",
+        "rotation": 0,
         "deck": 4,
         "x": 10,
-        "y": 29,
-        "rotation": 0
+        "y": 29
       },
       {
         "kind": "lift",
+        "rotation": 0,
         "deck": 4,
         "x": 7,
-        "y": 41,
-        "rotation": 0
+        "y": 41
       },
       {
         "kind": "lift",
+        "rotation": 0,
         "deck": 5,
         "x": 7,
-        "y": 41,
-        "rotation": 0
+        "y": 41
       },
       {
         "kind": "lift",
+        "rotation": 0,
         "deck": 5,
         "x": 12,
-        "y": 23,
-        "rotation": 0
+        "y": 23
       },
       {
         "kind": "lift",
+        "rotation": 0,
         "deck": 6,
         "x": 12,
-        "y": 23,
-        "rotation": 0
+        "y": 23
       },
       {
         "kind": "lift",
+        "rotation": 0,
         "deck": 6,
         "x": 8,
-        "y": 33,
-        "rotation": 0
+        "y": 33
       },
       {
         "kind": "lift",
+        "rotation": 0,
         "deck": 7,
         "x": 8,
-        "y": 33,
-        "rotation": 0
+        "y": 33
       },
       {
         "kind": "hatch",
+        "rotation": 0,
         "deck": 3,
         "x": 4,
-        "y": 12,
-        "rotation": 0
+        "y": 12
       },
       {
         "kind": "hatch",
+        "rotation": 0,
         "deck": 4,
         "x": 4,
-        "y": 12,
-        "rotation": 0
+        "y": 12
+      },
+      {
+        "kind": "door",
+        "deck": 0,
+        "x": 9,
+        "y": 24,
+        "edge": "n",
+        "length": 3
+      },
+      {
+        "kind": "door",
+        "deck": 1,
+        "x": 9,
+        "y": 21,
+        "edge": "n",
+        "length": 3
+      },
+      {
+        "kind": "door",
+        "deck": 2,
+        "x": 18,
+        "y": 29,
+        "edge": "w"
+      },
+      {
+        "kind": "door",
+        "deck": 2,
+        "x": 9,
+        "y": 13,
+        "edge": "n",
+        "length": 3
+      },
+      {
+        "kind": "iris",
+        "deck": 3,
+        "x": 21,
+        "y": 28,
+        "edge": "w"
+      },
+      {
+        "kind": "iris",
+        "deck": 3,
+        "x": 19,
+        "y": 28,
+        "edge": "w"
+      },
+      {
+        "kind": "iris",
+        "deck": 5,
+        "x": 3,
+        "y": 23,
+        "edge": "w"
+      },
+      {
+        "kind": "iris",
+        "deck": 5,
+        "x": 5,
+        "y": 23,
+        "edge": "w"
+      },
+      {
+        "kind": "iris",
+        "deck": 5,
+        "x": 16,
+        "y": 23,
+        "edge": "w"
+      },
+      {
+        "kind": "iris",
+        "deck": 5,
+        "x": 18,
+        "y": 23,
+        "edge": "w"
       }
     ],
     "tiles": [],
@@ -15975,6 +16040,7 @@
         "label": "Cargo",
         "tons": 371.5
       }
-    }
+    },
+    "firstDeck": "bottom"
   }
 }

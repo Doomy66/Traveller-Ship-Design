@@ -1,7 +1,7 @@
 {
   "name": "Subsidised Merchant",
-  "notes": "The 'fat trader': a four-hundred-ton jump-1 freighter run on a government subsidy to keep backwater mains supplied. Two hundred tons of hold, a launch for landing cargo at worlds without a starport, and two light turrets. Source: https://wiki.travellerrpg.com/Type_R_class_Subsidized_Merchant (Classic Traveller / T5; source lists two empty hardpoints, this catalogue arms them lightly).",
   "tl": 12,
+  "notes": "The 'fat trader': a four-hundred-ton jump-1 freighter run on a government subsidy to keep backwater mains supplied. Two hundred tons of hold, a launch for landing cargo at worlds without a starport, and two light turrets. Source: https://wiki.travellerrpg.com/Type_R_class_Subsidized_Merchant (Classic Traveller / T5; source lists two empty hardpoints, this catalogue arms them lightly).",
   "standardDesign": true,
   "hull": {
     "tons": 400,
@@ -93,7 +93,6 @@
   "version": 1,
   "floorPlan": {
     "version": 2,
-    "firstDeck": "bottom",
     "decks": [
       {
         "name": "Deck 1",
@@ -3591,6 +3590,30 @@
         "x": 12,
         "y": 29,
         "rotation": 0
+      },
+      {
+        "kind": "door",
+        "edge": "n",
+        "deck": 0,
+        "x": 8,
+        "y": 39,
+        "length": 4
+      },
+      {
+        "kind": "door",
+        "deck": 2,
+        "x": 10,
+        "y": 13,
+        "edge": "n",
+        "length": 2
+      },
+      {
+        "kind": "door",
+        "deck": 1,
+        "x": 14,
+        "y": 25,
+        "edge": "w",
+        "length": 2
       }
     ],
     "tiles": [],
@@ -3663,6 +3686,7 @@
         "label": "Cargo",
         "tons": 201
       }
-    }
+    },
+    "firstDeck": "bottom"
   }
 }

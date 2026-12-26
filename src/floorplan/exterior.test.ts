@@ -95,7 +95,8 @@ describe("the outside doors", () => {
   });
 
   it("are guessed for a hold only when the plan has none", () => {
-    const { plan, about } = ship("Subsidised Merchant");
+    const { plan: drawn, about } = ship("Subsidised Merchant");
+    const plan = { ...drawn, fixtures: drawn.fixtures.filter((f) => f.kind !== "door" && f.kind !== "iris") };
     expect(outerDoors(plan).some((d) => d.room === "cargo")).toBe(false);
     expect(leaves(plan, about)).toBeGreaterThan(0);
   });

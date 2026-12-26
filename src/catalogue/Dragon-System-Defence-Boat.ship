@@ -1,14 +1,18 @@
 {
   "name": "Dragon System Defence Boat",
-  "notes": "The Dragon class, High Guard's system defence boat: four hundred tons with no jump drive, the space spent instead on armour, drives and guns. Stationed in orbit of a main world, lurking in gas giants, or hidden in belts and oceans to strike later. Source: Mongoose Traveller High Guard Update 2022, page 193 (TL13, Thrust 7, crystaliron 13, two particle barbettes, a small missile bay and a point defence battery); the book's size-reduced missile bay is built here at full size, and Intellect left out for want of computer bandwidth.",
   "tl": 13,
+  "notes": "The Dragon class, High Guard's system defence boat: four hundred tons with no jump drive, the space spent instead on armour, drives and guns. Stationed in orbit of a main world, lurking in gas giants, or hidden in belts and oceans to strike later. Source: Mongoose Traveller High Guard Update 2022, page 193 (TL13, Thrust 7, crystaliron 13, two particle barbettes, a small missile bay and a point defence battery); the book's size-reduced missile bay is built here at full size, and Intellect left out for want of computer bandwidth.",
   "standardDesign": true,
   "military": true,
   "hull": {
     "tons": 400,
     "configuration": "streamlined",
-    "specialised": ["reinforced"],
-    "options": ["radiationShielding"],
+    "specialised": [
+      "reinforced"
+    ],
+    "options": [
+      "radiationShielding"
+    ],
     "stealth": "improved"
   },
   "armour": {
@@ -31,30 +35,73 @@
   },
   "sensors": "improved",
   "weapons": [
-    { "kind": "barbette", "weapon": "particle", "quantity": 2 },
-    { "kind": "bay", "size": "small", "weapon": "missile" },
-    { "kind": "pointDefence", "battery": "laser", "type": "typeII" }
+    {
+      "kind": "barbette",
+      "weapon": "particle",
+      "quantity": 2
+    },
+    {
+      "kind": "bay",
+      "size": "small",
+      "weapon": "missile"
+    },
+    {
+      "kind": "pointDefence",
+      "battery": "laser",
+      "type": "typeII"
+    }
   ],
   "ordnance": [
-    { "missile": "standard", "count": 336 }
+    {
+      "missile": "standard",
+      "count": 336
+    }
   ],
   "systems": [
-    { "fuelScoops": true },
-    { "perTon": "repairDrones" },
-    { "flat": "sensorStation", "quantity": 2 },
-    { "flat": "enhancedSignalProcessing" },
-    { "flat": "armoury" },
-    { "flat": "medicalBay" },
-    { "flat": "workshop" }
+    {
+      "fuelScoops": true
+    },
+    {
+      "perTon": "repairDrones"
+    },
+    {
+      "flat": "sensorStation",
+      "quantity": 2
+    },
+    {
+      "flat": "enhancedSignalProcessing"
+    },
+    {
+      "flat": "armoury"
+    },
+    {
+      "flat": "medicalBay"
+    },
+    {
+      "flat": "workshop"
+    }
   ],
   "staterooms": 12,
   "commonAreaTons": 10,
   "software": [
-    { "software": "manoeuvre" },
-    { "software": "library" },
-    { "software": "autoRepair", "level": 1 },
-    { "software": "evade", "level": 1 },
-    { "software": "fireControl", "level": 2 }
+    {
+      "software": "manoeuvre"
+    },
+    {
+      "software": "library"
+    },
+    {
+      "software": "autoRepair",
+      "level": 1
+    },
+    {
+      "software": "evade",
+      "level": 1
+    },
+    {
+      "software": "fireControl",
+      "level": 2
+    }
   ],
   "version": 1,
   "floorPlan": {
@@ -2734,290 +2781,304 @@
     "fixtures": [
       {
         "kind": "door",
+        "edge": "w",
         "deck": 0,
         "x": 6,
-        "y": 2,
-        "edge": "w"
+        "y": 2
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 0,
         "x": 7,
-        "y": 2,
-        "edge": "w"
+        "y": 2
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 0,
         "x": 6,
-        "y": 3,
-        "edge": "w"
+        "y": 3
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 0,
         "x": 7,
-        "y": 3,
-        "edge": "w"
+        "y": 3
       },
       {
         "kind": "door",
+        "edge": "n",
         "deck": 0,
         "x": 6,
-        "y": 5,
-        "edge": "n"
+        "y": 5
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 0,
         "x": 5,
-        "y": 5,
-        "edge": "w"
+        "y": 5
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 0,
         "x": 5,
-        "y": 7,
-        "edge": "w"
+        "y": 7
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 0,
         "x": 5,
-        "y": 9,
-        "edge": "w"
+        "y": 9
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 0,
         "x": 8,
-        "y": 5,
-        "edge": "w"
+        "y": 5
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 0,
         "x": 8,
-        "y": 7,
-        "edge": "w"
+        "y": 7
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 0,
         "x": 8,
-        "y": 9,
-        "edge": "w"
+        "y": 9
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 0,
         "x": 5,
-        "y": 12,
-        "edge": "w"
+        "y": 12
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 0,
         "x": 8,
-        "y": 12,
-        "edge": "w"
+        "y": 12
       },
       {
         "kind": "door",
+        "edge": "n",
         "deck": 0,
         "x": 6,
-        "y": 12,
-        "edge": "n"
+        "y": 12
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 0,
         "x": 5,
-        "y": 16,
-        "edge": "w"
+        "y": 16
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 0,
         "x": 8,
-        "y": 13,
-        "edge": "w"
+        "y": 13
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 0,
         "x": 6,
-        "y": 15,
-        "edge": "w"
+        "y": 15
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 0,
         "x": 6,
-        "y": 18,
-        "edge": "w"
+        "y": 18
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 0,
         "x": 1,
-        "y": 19,
-        "edge": "w"
+        "y": 19
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 0,
         "x": 12,
-        "y": 19,
-        "edge": "w"
+        "y": 19
       },
       {
         "kind": "door",
+        "edge": "n",
         "deck": 0,
         "x": 5,
-        "y": 21,
-        "edge": "n"
+        "y": 21
       },
       {
         "kind": "door",
+        "edge": "n",
         "deck": 0,
         "x": 6,
-        "y": 26,
-        "edge": "n"
+        "y": 26
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 1,
         "x": 9,
-        "y": 7,
-        "edge": "w"
+        "y": 7
       },
       {
         "kind": "door",
+        "edge": "n",
         "deck": 1,
         "x": 5,
-        "y": 10,
-        "edge": "n"
+        "y": 10
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 1,
         "x": 4,
-        "y": 5,
-        "edge": "w"
+        "y": 5
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 1,
         "x": 4,
-        "y": 8,
-        "edge": "w"
+        "y": 8
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 1,
         "x": 10,
-        "y": 5,
-        "edge": "w"
+        "y": 5
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 1,
         "x": 5,
-        "y": 11,
-        "edge": "w"
+        "y": 11
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 1,
         "x": 6,
-        "y": 10,
-        "edge": "w"
+        "y": 10
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 1,
         "x": 6,
-        "y": 12,
-        "edge": "w"
+        "y": 12
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 1,
         "x": 5,
-        "y": 15,
-        "edge": "w"
+        "y": 15
       },
       {
         "kind": "door",
+        "edge": "n",
         "deck": 1,
         "x": 6,
-        "y": 15,
-        "edge": "n"
+        "y": 15
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 1,
         "x": 6,
-        "y": 16,
-        "edge": "w"
+        "y": 16
       },
       {
         "kind": "door",
+        "edge": "n",
         "deck": 1,
         "x": 8,
-        "y": 16,
-        "edge": "n"
+        "y": 16
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 1,
         "x": 10,
-        "y": 14,
-        "edge": "w"
+        "y": 14
       },
       {
         "kind": "door",
+        "edge": "w",
         "deck": 1,
         "x": 3,
-        "y": 17,
-        "edge": "w"
+        "y": 17
       },
       {
         "kind": "door",
+        "edge": "n",
         "deck": 1,
         "x": 5,
-        "y": 19,
-        "edge": "n"
+        "y": 19
       },
       {
         "kind": "door",
+        "edge": "n",
         "deck": 1,
         "x": 9,
-        "y": 19,
+        "y": 19
+      },
+      {
+        "kind": "door",
+        "edge": "n",
+        "deck": 1,
+        "x": 5,
+        "y": 24
+      },
+      {
+        "kind": "hatch",
+        "rotation": 0,
+        "deck": 0,
+        "x": 6,
+        "y": 14
+      },
+      {
+        "kind": "hatch",
+        "rotation": 0,
+        "deck": 1,
+        "x": 6,
+        "y": 14
+      },
+      {
+        "kind": "door",
+        "deck": 1,
+        "x": 1,
+        "y": 14,
         "edge": "n"
       },
       {
         "kind": "door",
         "deck": 1,
-        "x": 5,
-        "y": 24,
+        "x": 11,
+        "y": 14,
         "edge": "n"
-      },
-      {
-        "kind": "hatch",
-        "deck": 0,
-        "x": 6,
-        "y": 14,
-        "rotation": 0
-      },
-      {
-        "kind": "hatch",
-        "deck": 1,
-        "x": 6,
-        "y": 14,
-        "rotation": 0
       }
     ],
     "tiles": [],

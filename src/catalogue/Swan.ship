@@ -6888,52 +6888,59 @@
       },
       {
         "kind": "door",
+        "edge": "n",
         "deck": 0,
         "x": 13,
         "y": 10,
-        "edge": "n",
         "length": 2
       },
       {
         "kind": "door",
+        "edge": "n",
         "deck": 0,
         "x": 39,
+        "y": 4
+      },
+      {
+        "kind": "door",
+        "edge": "n",
+        "deck": 0,
+        "x": 39,
+        "y": 17
+      },
+      {
+        "kind": "door",
+        "edge": "w",
+        "deck": 0,
+        "x": 42,
+        "y": 13
+      },
+      {
+        "kind": "door",
+        "edge": "w",
+        "deck": 0,
+        "x": 42,
+        "y": 7
+      },
+      {
+        "kind": "door",
+        "edge": "w",
+        "deck": 0,
+        "x": 37,
+        "y": 7
+      },
+      {
+        "kind": "door",
+        "edge": "w",
+        "deck": 0,
+        "x": 37,
+        "y": 13
+      },
+      {
+        "kind": "door",
+        "deck": 1,
+        "x": 25,
         "y": 4,
-        "edge": "n"
-      },
-      {
-        "kind": "door",
-        "deck": 0,
-        "x": 39,
-        "y": 17,
-        "edge": "n"
-      },
-      {
-        "kind": "door",
-        "deck": 0,
-        "x": 42,
-        "y": 13,
-        "edge": "w"
-      },
-      {
-        "kind": "door",
-        "deck": 0,
-        "x": 42,
-        "y": 7,
-        "edge": "w"
-      },
-      {
-        "kind": "door",
-        "deck": 0,
-        "x": 37,
-        "y": 7,
-        "edge": "w"
-      },
-      {
-        "kind": "door",
-        "deck": 0,
-        "x": 37,
-        "y": 13,
         "edge": "w"
       }
     ],

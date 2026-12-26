@@ -3287,25 +3287,46 @@
       },
       {
         "kind": "door",
+        "edge": "n",
         "deck": 0,
         "x": 4,
-        "y": 9,
-        "edge": "n"
+        "y": 9
+      },
+      {
+        "kind": "door",
+        "edge": "n",
+        "deck": 0,
+        "x": 6,
+        "y": 5
+      },
+      {
+        "kind": "symbol",
+        "rotation": 0,
+        "deck": 2,
+        "x": 10,
+        "y": 0,
+        "symbol": "machinery-14"
       },
       {
         "kind": "door",
         "deck": 0,
-        "x": 6,
-        "y": 5,
-        "edge": "n"
+        "x": 9,
+        "y": 9,
+        "edge": "w"
       },
       {
-        "kind": "symbol",
-        "deck": 2,
+        "kind": "door",
+        "deck": 0,
         "x": 10,
-        "y": 0,
-        "rotation": 0,
-        "symbol": "machinery-14"
+        "y": 6,
+        "edge": "w"
+      },
+      {
+        "kind": "door",
+        "deck": 0,
+        "x": 16,
+        "y": 5,
+        "edge": "w"
       }
     ],
     "tiles": [],

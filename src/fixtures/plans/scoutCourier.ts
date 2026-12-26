@@ -942,6 +942,13 @@ export const SCOUT_COURIER_PLAN: unknown = {
       "x": 5,
       "y": 18,
       "rotation": 0
+    },
+    {
+      "kind": "door",
+      "deck": 1,
+      "x": 6,
+      "y": 18,
+      "edge": "w"
     }
   ],
   "tiles": [],

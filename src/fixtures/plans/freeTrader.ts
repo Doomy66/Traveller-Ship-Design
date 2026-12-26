@@ -1759,6 +1759,13 @@ export const FREE_TRADER_PLAN: unknown = {
       "x": 7,
       "y": 23,
       "rotation": 0
+    },
+    {
+      "kind": "door",
+      "deck": 1,
+      "x": 7,
+      "y": 23,
+      "edge": "w"
     }
   ],
   "tiles": [],

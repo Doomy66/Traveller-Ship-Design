@@ -3,10 +3,11 @@
 The version in [package.json](package.json) is the one number that reaches a
 user. Dates are the day the release was tagged.
 
-## Unreleased
+## 2.13.0 — 2026-12-26
 
 - **Suggest a layout can add doors** by themselves: a way to every room, a big cargo door out of the hold, and at least one airlock with an iris valve in and out. Furniture is a separate box.
 - **Fuller command decks.** The suggested layout puts some of the engines and tanks aft of the crew's rooms, so the lower deck is no longer much the bigger.
+- **Floor plans of the example ships** have their doors put right, and the Wasp, Donosev and Maul can be walked from end to end.
 
 ## 2.12.0 — 2026-12-26
 

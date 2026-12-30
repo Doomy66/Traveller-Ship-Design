@@ -843,7 +843,8 @@ export function sheet(design: Design): Sheet {
       const improvement = spinalImprovement(levels);
       const spinalTons = rule.baseSize * choice.multiple * (1 + improvement.tons);
       const spinalCost = rule.cost * choice.multiple * (1 + improvement.cost);
-      if (rule.baseSize * choice.multiple > rule.maxSize) {
+      // Read off the size it is built at, which is how the book's own Tigress has eleven multiples of a meson gun.
+      if (spinalTons > rule.maxSize) {
         fail(`A ${rule.label.toLowerCase()} stops at ${rule.maxSize.toLocaleString()} tons.`, "4.9.6");
       }
       if (spinalTons > hullTons * SPINAL_MAX_SHARE_OF_HULL) {

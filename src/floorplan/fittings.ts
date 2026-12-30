@@ -234,6 +234,10 @@ export interface Fittings {
   readonly furniture: boolean;
 }
 
+/** Plate all through, with no inside to go into. */
+const isSolid = (component: Component | undefined): boolean => /^Armoured Bulkhead/.test(component?.label ?? "");
+/** What small craft fly out of, or in to. */
+const isTube = (component: Component | undefined): boolean => /^(Launch Tube|Recovery Deck)/.test(component?.label ?? "");
 const isHold = (component: Component | undefined): boolean => component?.group === "cargo";
 /** How wide a door to put in a stretch of hull, in cells: up to six squares, with some wall either side if there is room. */
 const hullDoor = (long: number): number => Math.min(12, Math.floor((long >= 8 ? long - 2 : long) / 2) * 2);
@@ -376,6 +380,7 @@ function holdToHull(components: ReadonlyMap<string, Component>, plan: FloorPlan)
 /** How much a room minds being walked through on the way to another. */
 function bother(component: Component | undefined, key: string): number {
   if (key === CORRIDOR) return 0;
+  if (isSolid(component)) return 40;
   if (baseKey(key) === "staterooms") return 12;
   const group = component?.group;
   return group === "fuel" ? 20 : group === "weapons" ? 6 : key === "bridge" ? 5 : group === "cargo" || group === "craft" || baseKey(key) === "commonAreas" ? 2 : 3;
@@ -576,7 +581,7 @@ function widthFor(room: Room, run: Run): number {
 function doors(floor: Floor, deck: Deck): void {
   const { fit } = floor;
   for (const [n, room] of floor.rooms.entries()) {
-    if (room.key === CORRIDOR || room.cells.size === 0) continue;
+    if (room.key === CORRIDOR || room.cells.size === 0 || isSolid(room.component)) continue;
     const { component, box: [x0, x1], cells } = room;
     const group = component?.group;
     const ways = floor.ways(room);
@@ -597,11 +602,17 @@ function doors(floor: Floor, deck: Deck): void {
       // No passage beside it, so a way through from the next room.
       const next = runsOf(cells, (k) => {
         const other = floor.rooms[floor.roomAt.get(k) ?? -1];
-        return other !== undefined && !floor.lock.has(k) && other.component?.group !== "fuel" && baseKey(other.key) !== "staterooms";
+        return other !== undefined && !floor.lock.has(k) && !isSolid(other.component) && other.component?.group !== "fuel" && baseKey(other.key) !== "staterooms";
       }).find((r) => r.long >= 2);
       if (next !== undefined) fit.door(kind, next, 2);
     }
-    // Doors out through the hull, for freight, craft and drones.
+    // Doors out through the hull, for freight, craft and drones. A tube's is the whole of one end of it.
+    if (isTube(component)) {
+      const ends = runsOf(cells, floor.outside);
+      const end = ends.find((r) => r.side === "e") ?? ends.find((r) => r.side === "w") ?? ends[0];
+      if (end !== undefined && end.long >= 2) fit.door("door", end, end.long >= 8 ? end.long - 2 : end.long);
+      continue;
+    }
     if (!(isHold(component) || (cells.size >= 40 && (group === "craft" || /Drones/.test(component?.label ?? ""))))) continue;
     const hull = runsOf(cells, floor.outside).filter((r) => r.long >= (isHold(component) ? FREIGHT : 6));
     const bow = isHold(component) ? undefined : hull.find((r) => r.side === "w");
@@ -689,11 +700,16 @@ function joinUp(floors: readonly Floor[], plan: FloorPlan): void {
   const main = [...size].sort((a, b) => b[1] - a[1])[0]?.[0];
   if (main === undefined) return;
   const reached = new Set<number>();
+  /** Rooms with no way to them yet, but for bulkheads, which are only gone through to get to something past them. */
+  let left = rooms.filter((r) => !isSolid(r.component)).length;
   /** Doors there could be from what is reached so far, by how much bother they are. */
   const could: { wall: (typeof walls)[number]; into: number }[][] = [];
   const reach = (part: number) => {
     const here = members.get(part)!;
-    for (const i of here) reached.add(i);
+    for (const i of here) {
+      reached.add(i);
+      if (!isSolid(rooms[i]!.component)) left -= 1;
+    }
     for (const from of here) {
       for (const wall of beside.get(from) ?? []) {
         const into = wall.a === from ? wall.b : wall.a;
@@ -702,7 +718,7 @@ function joinUp(floors: readonly Floor[], plan: FloorPlan): void {
     }
   };
   reach(main);
-  for (;;) {
+  while (left > 0) {
     const cost = could.findIndex((list) => list !== undefined && list.length > 0);
     if (cost < 0) return;
     // The walls come longest first.
@@ -751,7 +767,7 @@ export function fitOut(manifest: Manifest, bare: FloorPlan, wanted: Fittings = {
   if (wanted.furniture) {
     for (const floor of floors) {
       for (const room of floor.rooms) {
-        if (room.key === CORRIDOR || room.cells.size === 0) continue;
+        if (room.key === CORRIDOR || room.cells.size === 0 || isSolid(room.component)) continue;
         const ways = floor.ways(room);
         const cabin = cabinWay(room, ways);
         if (cabin !== undefined) floor.fit.put(room, "stateroom-1", room.box[0], room.box[2], cabin.side === "n" ? 180 : 0, true);

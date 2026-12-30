@@ -16,12 +16,14 @@ import { LAYOUT_SHAPES, suggestedDecks, suggestLayout } from "./layout";
 import { manifest } from "./manifest";
 import { CORRIDOR, cellKey, parseCell } from "./plan";
 
+/** The one laid out as a ball has other rules and tests of its own, in sphere.test.ts. */
+const SHIPS = CATALOGUE.map((entry) => entry.design).filter((d) => d.hull.tons < 100_000);
 const EVERY_SHIP: readonly Design[] = [
   SCOUT_COURIER,
   FREE_TRADER,
   PATROL_CORVETTE,
   DESTROYER_ESCORT,
-  ...CATALOGUE.map((entry) => entry.design),
+  ...SHIPS,
 ];
 
 /** Each ship's own layout, worked out once: the biggest take a second. */
@@ -72,7 +74,7 @@ describe("the suggested layout", () => {
   });
 
   it("puts a long ship on several decks, joined by a lift", () => {
-    const big = CATALOGUE.map((e) => e.design).reduce((a, b) => (b.hull.tons > a.hull.tons ? b : a));
+    const big = SHIPS.reduce((a, b) => (b.hull.tons > a.hull.tons ? b : a));
     const plan = suggestLayout(manifest(big));
     expect(plan.decks.length).toBeGreaterThan(1);
     expect(plan.fixtures.filter((f) => f.kind === "lift")).toHaveLength(plan.decks.length);
@@ -201,7 +203,7 @@ describe("room shapes and rooms of their own", () => {
       const owners = new Set(Object.values(plan.decks.flatMap((d) => Object.values(d.cells))).filter((o) => o.startsWith(`${turrets.key}#`)));
       expect(owners.size).toBe(turrets.rooms);
     }
-    const ships = CATALOGUE.map((e) => e.design);
+    const ships = SHIPS;
     const bays = ships.find((d) => manifest(d).components.some((c) => c.label.startsWith("Medical Bay x")))!;
     const mb = manifest(bays).components.find((c) => c.label.startsWith("Medical Bay x"))!;
     const laid = suggestLayout(manifest(bays));

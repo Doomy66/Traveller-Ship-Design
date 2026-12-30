@@ -30,7 +30,7 @@ export const GROUP_LABELS: Readonly<Record<CatalogueGroup, string>> = {
 };
 
 /** Printed in High Guard 2022, but not reproduced exactly, so not a fixture. */
-const HIGH_GUARD = new Set(["Dragon-System-Defence-Boat.ship"]);
+const HIGH_GUARD = new Set(["Dragon-System-Defence-Boat.ship", "Tigress-class-Dreadnought.ship"]);
 
 /** Printed in the Core Rulebook 2022, built here to High Guard 2022. */
 const CORE = new Set(["Seeker-Mining-Ship-Core.ship"]);

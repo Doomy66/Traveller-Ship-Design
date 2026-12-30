@@ -12,7 +12,7 @@ import type { Bounds } from "./geometry";
 import { bounds } from "./geometry";
 import type { Manifest } from "./manifest";
 import type { FloorPlan } from "./plan";
-import { CELL, openings, tiledSquares, tileFootprint } from "./plan";
+import { CELL, isBare, openings, tiledSquares, tileFootprint } from "./plan";
 import type { LabelMode, Palette } from "./render";
 import {
   fixturesMarkup,
@@ -233,7 +233,7 @@ export async function exportPng(manifest: Manifest, plan: FloorPlan, deck: numbe
 export async function printPages(manifest: Manifest, plan: FloorPlan, labels: LabelMode = "names"): Promise<HTMLElement | undefined> {
   const used = plan.decks
     .map((d, at) => ({ d, at }))
-    .filter(({ d, at }) => Object.keys(d.cells).length > 0 || plan.tiles.some((t) => t.deck === at) || plan.fixtures.some((f) => f.deck === at));
+    .filter(({ d, at }) => !isBare(d) || plan.tiles.some((t) => t.deck === at) || plan.fixtures.some((f) => f.deck === at));
   if (used.length === 0) return undefined;
   // The pieces' images go in as data, and are decoded before the pages are
   // handed back. Printed straight after being added, pages that pointed at

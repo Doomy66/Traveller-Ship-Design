@@ -38,12 +38,14 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import "./model.css";
 import { formatSquares } from "./check";
 import { download, embedded, floorDocument, rasterise } from "./export";
-import { bounds, regions } from "./geometry";
+import { bounds, regions, tallyOf } from "./geometry";
 import type { Outside } from "./exterior";
-import { buildExterior, paintFor } from "./exterior";
+import { buildExterior } from "./exterior";
 import { styleFor } from "./hull";
+import { onlyBall } from "./sphere";
+import { paintFor } from "./skin";
 import type { Cell, Exterior, FloorPlan, HullStyle } from "./plan";
-import { CELL, cornersOf, CORRIDOR, edgeEnds, HULL_STYLES, isSlanted, keyOf, LONGEST_NOSE, pieceAt, squaresIn, STEEPEST_WING, withoutPieces } from "./plan";
+import { CELL, cornersOf, CORRIDOR, edgeEnds, HULL_STYLES, isBare, isSlanted, keyOf, LONGEST_NOSE, pieceAt, squaresIn, STEEPEST_WING, withoutPieces } from "./plan";
 import type { Palette } from "./render";
 import { looksFor, PAPER } from "./render";
 import { deckCells, heading, levelOf, mounts, rectangles, shafts, wallRuns } from "./solid";
@@ -81,6 +83,10 @@ const SLAB = 0.12;
 /** Pixels to the square on a floor, less on a deck too long for the texture a browser will take. */
 const FLOOR_SCALE = 64;
 const MAX_TEXTURE = 4096;
+/** Decks past which only those asked for are built: a dreadnought's would take minutes, and more memory than there is. */
+const MOST_BUILT = 24;
+/** Decks at the finest there is that a graphics card is asked to hold between them. */
+const FINEST = 12;
 /** The plan's square in metres, which is what an exported model is measured in. */
 const METRES = 1.5;
 
@@ -188,6 +194,7 @@ const STYLE_NAMES: Readonly<Record<HullStyle, string>> = {
   dart: "Dart",
   smooth: "Smooth",
   organic: "Organic",
+  sphere: "Sphere",
   rock: "Asteroid",
 };
 
@@ -241,7 +248,9 @@ export function renderModel(holder: HTMLElement, host: Pick<FloorPlanHost, "mani
   let outside: Outside | undefined;
   let outsideOf: { plan: FloorPlan; manifest: FloorPlanHost["manifest"] } | undefined;
   let exterior = true;
-  let built: { plan: FloorPlan; manifest: FloorPlanHost["manifest"]; names: boolean; pieces: boolean } | undefined;
+  let built: { plan: FloorPlan; manifest: FloorPlanHost["manifest"]; names: boolean; pieces: boolean; decks: string } | undefined;
+  /** The ship whose decks were last hidden to begin with, being too many to build. */
+  let startedOn: string | undefined;
   let building = 0;
   let wantFit = true;
   let gap = 2.5;
@@ -403,6 +412,11 @@ export function renderModel(holder: HTMLElement, host: Pick<FloorPlanHost, "mani
     const own = styleFor(manifest);
     styles.replaceChildren(el("option", { value: "", textContent: `From the design (${STYLE_NAMES[own]})` }), ...HULL_STYLES.map((s) => el("option", { value: s, textContent: STYLE_NAMES[s] })));
     styles.value = chosen.style ?? "";
+    // Too big for any other shape to be worked out.
+    const ball = outside !== undefined && outside.hull.style === "sphere" && onlyBall(plan);
+    if (ball) styles.value = "sphere";
+    styles.disabled = ball;
+    evenly.parentElement!.hidden = styles.value === "sphere";
     const paint = { ...paintFor(manifest, chosen.style ?? own), ...chosen };
     hullColour.value = paint.hull;
     stripeColour.value = paint.stripe;
@@ -417,6 +431,18 @@ export function renderModel(holder: HTMLElement, host: Pick<FloorPlanHost, "mani
     bendText.textContent = chosen.wings === undefined ? "Wings" : degrees(chosen.wings);
   }
 
+  const big = () => host.plan.decks.length > MOST_BUILT;
+  /** Which decks are built, on a ship with too many for all of them to be. */
+  const wanted = () => (big() ? host.plan.decks.map((_, at) => at).filter((at) => !hidden.has(at)).join() : "all");
+  /** After decks are shown or hidden: some may not have been built yet. */
+  function reveal(): void {
+    if (big()) view.refresh();
+    else {
+      arrange();
+      draw();
+    }
+  }
+
   function drawDeckList(): void {
     const decks = host.plan.decks.map((d, at) => ({ name: d.name, at })).sort((a, b) => levelOf(host.plan, b.at) - levelOf(host.plan, a.at));
     const alone = (at: number) => decks.length > 1 && decks.every((d) => hidden.has(d.at) === (d.at !== at));
@@ -429,8 +455,7 @@ export function renderModel(holder: HTMLElement, host: Pick<FloorPlanHost, "mani
           hidden.clear();
           if (!was) for (const d of decks) if (d.at !== at) hidden.add(d.at);
           drawDeckList();
-          arrange();
-          draw();
+          reveal();
         });
         only.hidden = decks.length < 2;
         onlys.set(at, only);
@@ -441,8 +466,7 @@ export function renderModel(holder: HTMLElement, host: Pick<FloorPlanHost, "mani
             if (on) hidden.delete(at);
             else hidden.add(at);
             lightOnlys();
-            arrange();
-            draw();
+            reveal();
           }),
           only,
         );
@@ -458,7 +482,12 @@ export function renderModel(holder: HTMLElement, host: Pick<FloorPlanHost, "mani
   // ------------------------------------------------------------ building it
 
   async function build(): Promise<Model> {
-    const plan = pieces ? host.plan : withoutPieces(host.plan);
+    const all = pieces ? host.plan : withoutPieces(host.plan);
+    const some = big();
+    const plan = some ? { ...all, decks: all.decks.map((d, at) => (hidden.has(at) ? { ...d, cells: {} } : d)), fixtures: all.fixtures.filter((f) => !hidden.has(f.deck)) } : all;
+    const count = plan.decks.filter((d) => !isBare(d)).length;
+    const largest = Math.floor(MAX_TEXTURE * Math.min(1, Math.sqrt(FINEST / Math.max(1, count))));
+    const mine = building;
     const manifest = host.manifest;
     const sources = await embedded(plan);
     const root = new Group();
@@ -475,10 +504,17 @@ export function renderModel(holder: HTMLElement, host: Pick<FloorPlanHost, "mani
       root.add(group);
       const b = bounds([deck]);
       if (b === undefined) continue;
+      if (some) {
+        message.hidden = false;
+        message.textContent = `Building ${deck.name}…`;
+        // Time for the page to say so, and to notice if something else is wanted instead.
+        await new Promise((done) => setTimeout(done, 0));
+        if (mine !== building) break;
+      }
       const cells = deckCells(deck);
       const over = { x: b.minX, y: b.minY, w: b.maxX + CELL - b.minX, h: b.maxY + CELL - b.minY };
 
-      const scale = Math.min(FLOOR_SCALE, Math.floor(MAX_TEXTURE / Math.max(over.w, over.h)));
+      const scale = Math.min(FLOOR_SCALE, Math.floor(largest / Math.max(over.w, over.h)));
       const texture = new CanvasTexture(await rasterise(floorDocument(manifest, plan, at, sources, MODEL, scale, names ? "names" : "off")));
       texture.colorSpace = SRGBColorSpace;
       texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
@@ -551,7 +587,7 @@ export function renderModel(holder: HTMLElement, host: Pick<FloorPlanHost, "mani
     }
 
     // A turret or barbette on each weapon room, pointing the way the ship does.
-    const [hx, hy] = heading(plan);
+    const [hx, hy] = heading(host.plan);
     for (const m of mounts(plan, manifest.components)) {
       const group = decks[m.deck]!;
       const base = new Mesh(new CylinderGeometry(m.radius * 0.9, m.radius, 1, 24).translate(0, 0.5, 0), metal);
@@ -696,6 +732,13 @@ export function renderModel(holder: HTMLElement, host: Pick<FloorPlanHost, "mani
     queued = true;
     requestAnimationFrame(() => {
       queued = false;
+      // From far enough back to see a big ship, a floor and the plate under it are too close for the eye to tell apart
+      // unless nothing is looked for right in front of it.
+      const near = Math.max(0.1, camera.position.distanceTo(controls.target) / 200);
+      if (Math.abs(near - camera.near) > camera.near * 0.05) {
+        camera.near = near;
+        camera.updateProjectionMatrix();
+      }
       renderer.render(scene, camera);
     });
   }
@@ -821,7 +864,7 @@ export function renderModel(holder: HTMLElement, host: Pick<FloorPlanHost, "mani
   const view: ModelView = {
     refresh() {
       const { plan, manifest } = host;
-      const empty = plan.decks.every((d) => Object.keys(d.cells).length === 0);
+      const empty = plan.decks.every((d) => isBare(d));
       message.hidden = !empty;
       message.textContent = "Nothing is laid out yet. Draw the ship on the Floor plan screen, or use Suggest layout there, and it stands up here.";
       exportButton.disabled = empty;
@@ -858,15 +901,23 @@ export function renderModel(holder: HTMLElement, host: Pick<FloorPlanHost, "mani
         }
         return;
       }
+      if (big() && startedOn !== manifest.shipName) {
+        // The deck with the bridge on it, to begin with.
+        startedOn = manifest.shipName;
+        const first = Math.max(0, plan.decks.findIndex((d) => tallyOf(d).rooms.has("bridge")));
+        hidden.clear();
+        plan.decks.forEach((_, at) => at !== first && hidden.add(at));
+        wantFit = true;
+      }
       drawControls();
-      const same = built !== undefined && built.plan === plan && built.manifest === manifest && built.names === names && built.pieces === pieces;
+      const same = built !== undefined && built.plan === plan && built.manifest === manifest && built.names === names && built.pieces === pieces && built.decks === wanted();
       if (same) {
         arrange();
         if (model !== undefined && wantFit) fitNow();
         draw();
         return;
       }
-      built = { plan, manifest, names, pieces };
+      built = { plan, manifest, names, pieces, decks: wanted() };
       for (const at of hidden) if (at >= plan.decks.length) hidden.delete(at);
       drawDeckList();
       // The drawings take a moment, so only the newest build is put up.
@@ -878,6 +929,7 @@ export function renderModel(holder: HTMLElement, host: Pick<FloorPlanHost, "mani
             return;
           }
           unlight();
+          message.hidden = true;
           if (model !== undefined) dispose(model);
           model = next;
           scene.add(model.root);
@@ -896,6 +948,7 @@ export function renderModel(holder: HTMLElement, host: Pick<FloorPlanHost, "mani
     },
     fit() {
       wantFit = true;
+      startedOn = undefined;
       hidden.clear();
     },
   };

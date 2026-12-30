@@ -6,11 +6,11 @@
  * The screen draws what it says and works nothing out for itself.
  */
 
-import { regions } from "./geometry";
+import { tallyOf } from "./geometry";
 import type { Component, ComponentGroup, Manifest } from "./manifest";
 import { SQUARES_PER_TON } from "./manifest";
 import type { Fixture, FloorPlan, SquareFixture } from "./plan";
-import { ACCESS_KINDS, allSquares, baseKey, cellKey, CORRIDOR, squaresUnder, tileFootprint, usable } from "./plan";
+import { ACCESS_KINDS, baseKey, cellKey, CORRIDOR, instanceOf, isBare, squaresUnder, tileFootprint, usable } from "./plan";
 import { ACCESS_SYMBOLS, footprint, symbolById } from "./symbols";
 
 /** The whole ship may be this far either way of two squares a ton. FP 5.3. */
@@ -90,19 +90,18 @@ export function check(manifest: Manifest, plan: FloorPlan): Report {
   const instances = new Map<string, Record<number, number>>();
   let corridor = 0;
   let total = 0;
-  for (const square of allSquares(plan)) {
-    if (!markers.has(baseKey(square.owner))) total += square.area;
-    if (square.owner === CORRIDOR) {
-      corridor += square.area;
+  for (const [owner, area] of plan.decks.flatMap((deck) => [...tallyOf(deck).areas])) {
+    const key = baseKey(owner);
+    if (!markers.has(key)) total += area;
+    if (owner === CORRIDOR) {
+      corridor += area;
       continue;
     }
-    const key = baseKey(square.owner);
-    placed.set(key, (placed.get(key) ?? 0) + square.area);
-    const hash = square.owner.indexOf("#");
-    if (hash !== -1) {
-      const n = Number(square.owner.slice(hash + 1));
+    placed.set(key, (placed.get(key) ?? 0) + area);
+    const n = instanceOf(owner);
+    if (n !== undefined) {
       const counts = instances.get(key) ?? {};
-      counts[n] = (counts[n] ?? 0) + square.area;
+      counts[n] = (counts[n] ?? 0) + area;
       instances.set(key, counts);
     }
   }
@@ -116,10 +115,7 @@ export function check(manifest: Manifest, plan: FloorPlan): Report {
   // Rooms drawn for each component, counted over every deck. FP 5.4.
   const roomsDrawn = new Map<string, number>();
   for (const deck of plan.decks) {
-    for (const region of regions(deck)) {
-      const key = baseKey(region.owner);
-      roomsDrawn.set(key, (roomsDrawn.get(key) ?? 0) + 1);
-    }
+    for (const [key, many] of tallyOf(deck).rooms) roomsDrawn.set(key, (roomsDrawn.get(key) ?? 0) + many);
   }
 
   const known = new Set(manifest.components.map((c) => c.key));
@@ -288,6 +284,6 @@ export function unreachableDecks(plan: FloorPlan): number[] {
   }
   return plan.decks
     .map((deck, at) => ({ deck, at }))
-    .filter(({ deck, at }) => !reached.has(at) && Object.keys(deck.cells).length > 0)
+    .filter(({ deck, at }) => !reached.has(at) && !isBare(deck))
     .map(({ at }) => at);
 }

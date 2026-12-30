@@ -3,6 +3,15 @@
 The version in [package.json](package.json) is the one number that reaches a
 user. Dates are the day the release was tagged.
 
+## Unreleased
+
+- **The Tigress-class Dreadnought**: 500,000 tons, from High Guard, with a floor plan of 76 decks and 24,000 doors and pieces of furniture. She is under Example ships.
+- **Suggest a layout has a Sphere** for ships of about 20,000 tons and up, round a spinal mount if there is one. It lays out ships of up to a million tons.
+- **A Sphere hull** in the 3D view, for a ship of any size: a gun's mouth at the bow, a ring of drives astern, and flight decks, bays and turrets where the plan has them.
+- **Big ships are usable.** A ship of more than 12 decks has a list to pick a deck from in place of tabs, the 3D view builds only the decks you tick on one of more than 24, and her plan is saved packed, at about a hundredth of the size.
+- A spinal mount's greatest size is checked against the size it is built at, as the book does for the Tigress.
+- On a narrow window the floor plan no longer runs under the library of pieces.
+
 ## 2.13.0 — 2026-12-26
 
 - **Suggest a layout can add doors** by themselves: a way to every room, a big cargo door out of the hold, and at least one airlock with an iris valve in and out. Furniture is a separate box.

@@ -12,6 +12,8 @@ import type { Exterior, FloorPlan } from "./plan";
 import { addDeck, area, emptyPlan, HULL_STYLES, paint, readPlan } from "./plan";
 
 const SHIP = { usableTons: 60, configuration: "standard", components: [] as Component[] };
+/** Those whose hull is found from their plan's outlines. A ball's is not, and has tests of its own in sphere.test.ts. */
+const OUTLINED = CATALOGUE.filter(({ design }) => (design.floorPlan as Partial<FloorPlan> | undefined)?.exterior?.style !== "sphere");
 const hull = (plan: FloorPlan, exterior: Exterior = {}): Hull => hullFor(plan, SHIP, exterior)!;
 
 /** Nose up the page: a bridge, cargo behind it and drives at the stern, five squares wide. */
@@ -96,7 +98,7 @@ describe("a ship wider than she is long", () => {
 
   it("is closed at the sides, and so is every ship in the fullest style", () => {
     for (const style of HULL_STYLES) expect(holes(hull(wide(), { style }))).toBe(0);
-    for (const { design } of CATALOGUE) {
+    for (const { design } of OUTLINED) {
       const plan = readPlan(design.floorPlan);
       if (plan !== undefined) expect([design.name, holes(hullFor(plan, manifest(design), { style: "organic" }, 0.1)!)]).toEqual([design.name, 0]);
     }
@@ -216,7 +218,7 @@ describe("wings", () => {
   });
 
   it("never come away from a deck they lie on, on any ship", () => {
-    for (const { design } of CATALOGUE) {
+    for (const { design } of OUTLINED) {
       const plan = readPlan(design.floorPlan);
       if (plan === undefined) continue;
       for (const wings of [undefined, 45, -45]) {
@@ -254,7 +256,7 @@ describe("the style", () => {
 });
 
 describe("every ship in the catalogue", () => {
-  const laid = CATALOGUE.filter(({ design }) => design.floorPlan !== undefined);
+  const laid = OUTLINED.filter(({ design }) => design.floorPlan !== undefined);
   it.each(laid.map(({ design }) => [design.name, design] as const))("%s has a hull", (_, design) => {
     const plan = readPlan(design.floorPlan)!;
     const h = hullFor(plan, manifest(design))!;

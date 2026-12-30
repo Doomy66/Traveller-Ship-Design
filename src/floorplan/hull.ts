@@ -68,6 +68,8 @@ const STYLES: Readonly<Record<HullStyle, Style>> = {
   dart: { round: 1, margin: 1.1, bevel: 5, wall: 0.12, wingBevel: 5, straighten: 1.2, curve: 0, close: 2, nose: 1, tip: 0.12, blend: 0, lean: 1.2, dart: true, crown: 1.6, crease: 12 },
   smooth: { round: 2, margin: 0.8, bevel: 2, wall: 0.12, wingBevel: 4, straighten: 1.05, curve: 3, close: 2.5, nose: 0.75, tip: 0, blend: 0.35, lean: 0, crown: 0.9, crease: 45 },
   organic: { round: 2, margin: 1.5, bevel: 3.6, wall: 0.12, wingBevel: 5, straighten: 1.6, curve: 4, close: 5, nose: 0.9, tip: 0, blend: 1.1, lean: 0, crown: 1.8, crease: 60 },
+  // `sphere.ts` has a shape of its own. These are for whoever asks for a hull and not a ship.
+  sphere: { round: 2, margin: 1.5, bevel: 3.6, wall: 0.12, wingBevel: 5, straighten: 1.6, curve: 4, close: 5, nose: 0, tip: 0, blend: 1.1, lean: 0, crown: 1.8, crease: 60 },
   rock: { round: 2, margin: 2.6, bevel: 4, wall: 0.12, wingBevel: 4, straighten: 2.2, curve: 2, close: 7, nose: 0.3, tip: 0, blend: 1.2, lean: 0, rough: 0.3, crown: 3, crease: 22 },
 };
 

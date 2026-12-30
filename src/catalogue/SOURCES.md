@@ -82,6 +82,7 @@ In `stations/`, apart from the ships, so that whatever reads the catalogue for t
 |---|---|---|---|---|
 | Lantern-class Waystation | Lantern-class-Waystation.ship | Made for this catalogue | Mongoose 2e | Own design: 2,000 tons, fit for a class D starport. |
 | Meridian-class Highport | Meridian-class-Highport.ship | Made for this catalogue | Mongoose 2e | Own design: 12,000 tons, fit for a class C starport. |
+| Tigress-class Dreadnought | Tigress-class-Dreadnought.ship | Mongoose Traveller High Guard Update 2022, pp.285-286 | Mongoose 2e | Close: TL15, 500,000 t, Thrust 6, Jump 4, bonded superdense 17, 11-multiple meson spinal mount, 430 missile bays, 22 repulsor bays, 400 turrets, 300 heavy fighters. MCr355,294 against the book's 356,831, and 7,642 t of cargo against 7,577. The book customises her weapons, which the designer cannot do yet, so they are standard and her small bays are 50 t each. The backup computer, the extra sensor sets and the distributed arrays are custom systems. The crew table gives 2,650 where the book has about 2,890. The floor plan is the designer's own suggested layout, as the book prints none. |
 
 ## Assumed craft prices
 

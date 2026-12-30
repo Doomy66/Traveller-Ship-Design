@@ -90,6 +90,8 @@ Built through FP6 on 2026-10-11. Section 11 lists what was settled by default an
 
 4.4 The plan is saved inside the `.ship` file, as an optional `floorPlan` field the engine does not read. One file is one ship, plan and all. The engine treats the field as opaque, and `src/floorplan/` owns its shape and checks it on loading. ShipSpec 8 gains a clause for the field when FP2 adds it.
 
+4.5 **A big plan is packed.** A plan of more than 200,000 cells is written as runs along each deck's rows, so many cells of one thing or so many the same as in the row above, with its doors and fittings as one line of text. It reads back cell for cell the same. The Tigress has 3.7 million cells: written a cell to a line she would be over a hundred megabytes, and packed she is one. A smaller plan is saved as it always was, so a ship saved before opens and saves unchanged.
+
 ## 5. Accounting
 
 5.1 For each component, `check` compares the squares placed against the target.
@@ -174,7 +176,7 @@ Without them the layout is floors and the lifts between decks, and the doors and
 
 7.9.5 It replaces what is drawn, after asking, and Undo brings that back. It is a start to move about from, not a design.
 
-7.9.6 **A space station laid out as a ship** has its decks filled about as evenly as one another, however few of them are its crew's, and common areas of 240 squares or more are made into concourses of about that size. Any shape of more than 250,000 squares, about 125,000 tons, is not laid out: a browser could not draw it.
+7.9.6 **A space station laid out as a ship** has its decks filled about as evenly as one another, however few of them are its crew's, and common areas of 240 squares or more are made into concourses of about that size. Any shape of more than 250,000 squares, about 125,000 tons, is not laid out, bar the sphere of FP 7.9.8.
 
 7.9.7 **A station's own shapes.** A space station (ShipSpec 4.16) has no bow and no stern, so it has shapes of its own as well as a ship's. Unless one is chosen, a dispersed structure of 5,000 tons or more is a wheel, a sphere is a mushroom, and anything else is a cube. The number of decks offered is the one that gives the shape its proportions, up to 40.
 
@@ -183,6 +185,14 @@ Without them the layout is floors and the lifts between decks, and the doors and
 - **Wheel**: an eight-sided ring joined by four spokes to a spindle, which stands above and below it. Every deck of the ring has four lifts, and the spokes are on its middle one. Under about 5,000 tons a wheel takes more passage than FP 5.3 allows, and the plan says so.
 
 Decks are laid from the top: command, then small rooms in rows three squares deep, common areas, homes and trade, craft, docks and yards, cargo, and the plant at the bottom. A wheel has command at the head of its spindle with the plant below it, and everything else in the ring. Rows are straight or at 45 degrees and rooms are cut across them, so each comes out at its size. Something too big for one place, such as a docking facility, goes on in the next row or on the next deck. If the shape cannot be made the station is a box, and one asked for on more decks than it has anything to put on has fewer.
+
+7.9.8 **A sphere.** A ship, not a station, of 40,000 squares or more can be laid out as a ball, up to 2,000,000 squares, and is unless another shape is chosen if her hull is a sphere. The number of decks offered makes her as high as she is wide: the Tigress has 76. The fuel is always drawn, as she would not be a ball without it, and the hull is set to Sphere (FP 14.9).
+
+- Decks are eight-sided, widest amidships. Rows of rooms run fore and aft with passages between them, three squares deep for cabins and ten for tanks, bays and drives.
+- **A spinal mount** runs through the middle from the bow to the manoeuvre drive, with a casing of armoured bulkhead either side if she has any. The engines lie right across the stern with a bulkhead between each two.
+- The bridge and crew are on the decks over the gun, the flight decks under it, and the hold below those. Launch tubes run out through the stern to starboard and recovery decks to port. Bays and turrets stand at the ends of the rows, against the hull.
+- One lift runs down the middle, and one either side of the gun where that is in its way.
+- With doors asked for, a tube opens the whole of its end through the hull, and nothing opens into an armoured bulkhead.
 
 ## 8. Drawing
 
@@ -292,13 +302,15 @@ These were settled by default when the first version was built, and any of them 
 
 13.6 **Getting it out.** Export GLB saves what is on show, the hull or the decks as they stand, in metres, for Blender and other 3D software.
 
+13.7 **Many decks.** On a ship of more than 24, only the decks on show are built. It opens on the one with the bridge, and the rest are built as they are ticked. The more there are, the coarser each floor's drawing.
+
 ## 14. The hull
 
 14.1 The model opens on the ship from outside. Its hull is made up from the floor plan, so every plan has one the moment it has a room, and Decks takes the hull off to show FP 13. The hull is a likeness and not a rule: nothing about it changes the design.
 
 14.2 **From rooms to a hull.** Each deck's rooms and corridors, fuel included, make an outline. Gaps between rooms are skinned over, steps are straightened into slopes, and the skin stands off a little from the rooms. The decks' outlines are then joined up one above another. Fuel need not be drawn (FP 3.5) and is only a hint of the ship's shape: a hole in the plan is taken for something left off, except on a dispersed structure, and a rounded hull is fuller the more of the ship's tonnage is missing from the plan. The two sides come out the same, each side having whatever the other has, unless the owner says to follow the plan as drawn. The middle line is wherever the plan is most nearly the same on both sides.
 
-14.3 **Styles.** Boxy, Industrial, Angular, Dart, Smooth, Organic and Asteroid. Left to itself, a sphere is Organic, a planetoid Asteroid, a dispersed structure Industrial and a close structure Angular. A streamlined ship is Angular when it carries a barbette, bay or anything bigger, and Smooth otherwise. Any other ship is Boxy. A streamlined or standard ship that mines is Industrial.
+14.3 **Styles.** Boxy, Industrial, Angular, Dart, Smooth, Organic, Sphere and Asteroid. Left to itself, a sphere is Organic, a planetoid Asteroid, a dispersed structure Industrial and a close structure Angular. A streamlined ship is Angular when it carries a barbette, bay or anything bigger, and Smooth otherwise. Any other ship is Boxy. A streamlined or standard ship that mines is Industrial.
 
 14.4 **Wings.** Fuel standing at least two squares out past a deck's rooms, five squares of it a side, is a wing. Corridors through it, and small rooms out in it such as a gun at the tip, are part of the wing and go with it. A wing bends from 60° down to 60° up, from the furthest out of the rooms it has to clear: those on its own deck, and on the decks on the side it bends towards. Decks that lie one over the other on the plan stay joined: a wing leaves the ship past any squares it shares with the body of the next deck, so one lying wholly over or under another deck's rooms is part of the hull, and wings that lie one over the other bend as one. Split wings, off unless the owner asks, leaves that out: each deck's wings bend by themselves, so a ship can have several sets. Straight-sided hulls bend at the root and rounded ones curve all the way out. Seen from above it still covers the plan. Left to itself, a top deck's wings go up, a bottom deck's down and one in between slightly up, as do wings joined through every deck of the ship. An asteroid, and a ship standing on its drives, has no wings.
 
@@ -309,3 +321,5 @@ These were settled by default when the first version was built, and any of them 
 14.7 The style, the bend, the nose's length, whether the wings are split, the colours and whether the sides match are saved with the plan as `exterior`, holding only what the owner has chosen.
 
 14.8 **For a game.** `shipMesh(plan, manifest)` in `shipmesh.ts` gives the same ship as bare numbers for an engine of its own: hull plates, fittings and lights, each one list of triangles with its colours. It is in metres, with x to starboard, y up and z ahead, and is measured more coarsely than the designer's so several can be shown at once. It needs no page, so it can run in a worker. `drawPanels` in `panels.ts` paints the seams laid over the plates. TravellerOne reads both, and gives a ship this hull in place of its own model when the owner has picked one of the styles (FP 14.3), or when it has no model of its own.
+
+14.9 **Sphere** is a true ball round every deck, not a shape found from their outlines. Any ship can have it, and one of more than a million cells has nothing else, as the others would take minutes to work out. A spinal mount opens at the bow, drives stand in a ring astern round a bigger one, and launch tubes and recovery decks are lit slots where they come out. Bays, turrets, doors, and windows where people live, are put on the skin at the nearest place to where the plan has them, but for any that would be in the way of the gun, the drives or a flight deck.

@@ -387,6 +387,20 @@ describe("the heavier weapons", () => {
     expect(line(advanced, "Meson Spinal Mount x2")).toMatchObject({ tons: 12_000, cost: 5_200 });
   });
 
+  it("reads a spinal mount's greatest size against what it comes to as built", () => {
+    // Eleven multiples of 7,500 are 82,500 tons, over the 75,000 there may be, and 66,000 built three levels up.
+    const gun = (multiple: number, levelsAboveBase?: number) =>
+      errors(sheet({
+        ...CAPITAL,
+        tl: 15,
+        hull: { tons: 500_000, configuration: "sphere" },
+        weapons: [{ kind: "spinal", weapon: "meson", multiple, ...(levelsAboveBase === undefined ? {} : { levelsAboveBase }) }],
+      })).filter((message) => /75,?000/.test(message));
+    expect(gun(11, 3)).toEqual([]);
+    expect(gun(11)).toHaveLength(1);
+    expect(gun(13, 3)).toHaveLength(1);
+  });
+
   it("refuses a spinal mount over half the ship", () => {
     const overgrown = sheet({
       ...CAPITAL,

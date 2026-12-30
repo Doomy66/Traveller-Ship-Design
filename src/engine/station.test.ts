@@ -12,6 +12,7 @@ import { hullFor } from "../floorplan/hull";
 import { shapesFor, suggestLayout, suggestedDecks, tooBigToLay } from "../floorplan/layout";
 import { STATION_SHAPES, type StationShape } from "../floorplan/stationlayout";
 import { STATIONS } from "../catalogue/index";
+import { DESTROYER_ESCORT } from "../fixtures/destroyerEscort";
 import type { Design, SystemChoice } from "./design";
 import { sheet } from "./sheet";
 
@@ -204,8 +205,8 @@ describe("a station's suggested layout", () => {
     expect(decks(hull("sphere"))).toBe(of("mushroom", hull("sphere")));
     expect(decks(hull("standard"))).toBe(of("cube", hull("standard")));
     expect(decks(hull("dispersedStructure", 2_000))).toBe(of("cube", hull("dispersedStructure", 2_000)));
-    expect(shapesFor({})).not.toContain("cube");
-    expect(shapesFor({ station: true })).toEqual(expect.arrayContaining([...STATION_SHAPES, "box"]));
+    expect(shapesFor(manifest(DESTROYER_ESCORT))).not.toContain("cube");
+    expect(shapesFor(manifest(station({})))).toEqual(expect.arrayContaining([...STATION_SHAPES, "box"]));
   });
 
   it("does not grow to fill more decks than there is anything to put on", () => {

@@ -30,6 +30,7 @@ import { SQUARES_PER_TON } from "./manifest";
 import type { Deck, Fixture, FloorPlan, Half, Owner } from "./plan";
 import { CORRIDOR, PLAN_VERSION, baseKey, cellKey, instanceOwner } from "./plan";
 import { symbolById } from "./symbols";
+import { LEAST_BALL, ballDecks, layBallShip } from "./spherelayout";
 import { STATION_SHAPES, layStation, stationDecks, type Item, type StationShape } from "./stationlayout";
 
 /** How deep the crew's rooms are, back from the passage: a stateroom's three squares. */
@@ -42,17 +43,22 @@ const BIG = 36;
 const LOUNGE = 24;
 /** Squares in one of a station's concourses, which is what common areas on that scale are. FP 7.9.6. */
 const CONCOURSE = 240;
-/** The most squares worth laying out: past this a plan is more than a browser can draw. FP 7.9.6. */
+/** The most squares worth laying out: past this it takes too long to try the ways there are. FP 7.9.6. */
 const LARGEST = 250_000;
+/** And in a ball, which is laid the one way. FP 7.9.8. */
+const LARGEST_BALL = 2_000_000;
 /** The shapes the ship can be laid out to. FP 7.9.3. */
 export const LAYOUT_SHAPES = ["box", "taper", "wedge", "wings", "tube"] as const;
 type ShipShape = (typeof LAYOUT_SHAPES)[number];
-export type LayoutShape = ShipShape | StationShape;
+export type LayoutShape = ShipShape | StationShape | "sphere";
 
 const isStationShape = (shape: LayoutShape | undefined): shape is StationShape => STATION_SHAPES.some((s) => s === shape);
 
-/** Every shape there is for it: a station can have the shapes of ships as well. FP 7.9.3, 7.9.7. */
-export const shapesFor = (manifest: Pick<Manifest, "station">): readonly LayoutShape[] => (manifest.station === true ? [...STATION_SHAPES, ...LAYOUT_SHAPES] : LAYOUT_SHAPES);
+/** Whether it is a ship big enough to be laid out as a ball. FP 7.9.8. */
+const canBeBall = (manifest: Manifest): boolean => manifest.station !== true && squaresIn(partsOf(manifest, true)) >= LEAST_BALL;
+
+/** Every shape there is for it: a station can have the shapes of ships as well, and only a big ship can be a ball. FP 7.9.3, 7.9.7, 7.9.8. */
+export const shapesFor = (manifest: Manifest): readonly LayoutShape[] => (manifest.station === true ? [...STATION_SHAPES, ...LAYOUT_SHAPES] : canBeBall(manifest) ? [...LAYOUT_SHAPES, "sphere"] : LAYOUT_SHAPES);
 
 interface Outline {
   /** Length for beam the hull is drawn towards. */
@@ -1194,17 +1200,18 @@ export function suggestedDecks(manifest: Manifest, wantedShape?: LayoutShape): n
   const squares = squaresIn(partsOf(manifest, false));
   const shape = wantedShape ?? shapeOf(manifest);
   if (isStationShape(shape)) return stationDecks(shape, squares);
+  if (shape === "sphere") return ballDecks(squaresIn(partsOf(manifest, true)));
   return Math.max(1, Math.min(20, Math.round(Math.sqrt(squares / 350))));
 }
 
-/** Whether there is too much of it to lay out. FP 7.9.6. */
-export function tooBigToLay(manifest: Manifest): boolean {
-  return squaresIn(partsOf(manifest, true)) > LARGEST;
+/** Whether there is too much of it to lay out, in that shape or the one that suits it. FP 7.9.6. */
+export function tooBigToLay(manifest: Manifest, wantedShape?: LayoutShape): boolean {
+  return squaresIn(partsOf(manifest, true)) > ((wantedShape ?? shapeOf(manifest)) === "sphere" ? LARGEST_BALL : LARGEST);
 }
 
 /** The shape that suits it: a ship's by its hull, and a station's by its hull and whether there is enough of it for a wheel. */
 function shapeOf(manifest: Manifest): LayoutShape {
-  if (manifest.station !== true) return manifest.configuration === "streamlined" ? "taper" : "box";
+  if (manifest.station !== true) return manifest.configuration === "streamlined" ? "taper" : manifest.configuration === "sphere" && canBeBall(manifest) ? "sphere" : "box";
   if (manifest.configuration === "sphere") return "mushroom";
   return manifest.configuration === "dispersedStructure" && manifest.usableTons >= 5_000 ? "wheel" : "cube";
 }
@@ -1250,6 +1257,11 @@ export function suggestLayout(manifest: Manifest, remembered: FloorPlan["remembe
     // Too little of it, or too few decks, for a shape like that.
     if (laid === undefined) return suggestLayout(manifest, remembered, deckCount, withFuel, "box");
     return { version: PLAN_VERSION, ...laid, tiles: [], remembered };
+  }
+  if (shape === "sphere") {
+    const laid = canBeBall(manifest) ? layBallShip(manifest.components, deckCount ?? suggestedDecks(manifest, shape)) : undefined;
+    if (laid === undefined) return suggestLayout(manifest, remembered, undefined, withFuel, "box");
+    return { version: PLAN_VERSION, ...laid, tiles: [], remembered, exterior: { style: "sphere" } };
   }
   const { slender, lanes: mostLanes } = OUTLINES[shape];
   // Wings are tanks, so a winged ship has its fuel drawn.

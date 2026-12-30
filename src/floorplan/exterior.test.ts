@@ -53,7 +53,7 @@ describe("the windows", () => {
         const n = home(middle(normal!, t), [0, 0, 0]);
         // Straight in from just above the middle of the pane, the pane is met before the skin.
         const above = p.map((x, d) => x + n[d]! * 0.2) as unknown as Vec3;
-        if (depth(hull, above, n.map((x) => -x) as unknown as Vec3) < 0.199) sunk += 1;
+        if (depth(hull as Hull, above, n.map((x) => -x) as unknown as Vec3) < 0.199) sunk += 1;
         panes += 1;
       }
     }

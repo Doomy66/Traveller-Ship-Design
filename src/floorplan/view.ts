@@ -31,7 +31,7 @@ import {
 } from "./edit";
 import { exportPng, exportSvg } from "./export";
 import type { Bounds, Region } from "./geometry";
-import { bounds, middleOf, regions, storedEdge, walls } from "./geometry";
+import { bounds, middleOf, regions, regionsOf, storedEdge, walls, tallyOf } from "./geometry";
 import type { IconName } from "./icons";
 import { icon } from "./icons";
 import { fitOut, type Fittings } from "./fittings";
@@ -64,6 +64,7 @@ import {
   replaceTile,
   shiftDeck,
   allSquares,
+  isBare,
   edgeEnds,
   usable,
   SLANTS,
@@ -252,6 +253,15 @@ function line(a: readonly [number, number], b: readonly [number, number]): [numb
     }
   }
 }
+
+/** Squares past which laying a ship out takes long enough to say so. */
+const LONG_TO_LAY = 100_000;
+
+/** Pixels to a square at the furthest out: enough for a dreadnought's deck to be seen whole on a phone. */
+const FURTHEST = 1.5;
+
+/** Decks there can be a tab for each of. */
+const MOST_TABS = 12;
 
 export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPlanView {
   let deck = 0;
@@ -457,10 +467,14 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
 
   /** Go to where a component is and select it, on whichever deck; asked again, its next room. FP 10.2. */
   function locate(key: string): void {
-    const rooms = plan().decks.flatMap((d, at) => regions(d).filter((region) => baseKey(region.owner) === key).map((region) => ({ at, region })));
-    if (rooms.length === 0) return;
-    found = { key, at: found?.key === key ? (found.at + 1) % rooms.length : 0 };
-    const { at, region } = rooms[found.at]!;
+    // Counted first, and then only looked for on the deck it is on.
+    const many = plan().decks.map((d) => tallyOf(d).rooms.get(key) ?? 0);
+    const all = many.reduce((sum, n) => sum + n, 0);
+    if (all === 0) return;
+    found = { key, at: found?.key === key ? (found.at + 1) % all : 0 };
+    let [at, left] = [0, found.at];
+    while (left >= many[at]!) left -= many[at++]!;
+    const region = regionsOf(plan().decks[at]!, (owner) => baseKey(owner) === key)[left]!;
     deck = at;
     tool = { kind: "move" };
     selection = { type: "group", room: region.owner, ...withShown(roomGroup(plan(), deck, region)) };
@@ -475,7 +489,8 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
     const cells = Object.entries(plan().decks[deck]?.cells ?? {}).filter(([, owner]) => key !== undefined && baseKey(owner) === key).map(([at]) => parseCell(at));
     layers.lit.innerHTML = cells.length === 0 ? "" : `<path d="${cellsPath(cells)}" fill="${SCREEN.fixture}" fill-opacity="0.35" pointer-events="none"/>`;
     for (const [at, tab] of deckBar.querySelectorAll(".fp-tab[data-deck]").entries()) {
-      tab.classList.toggle("lit", key !== undefined && Object.values(plan().decks[at]?.cells ?? {}).some((owner) => baseKey(owner) === key));
+      const d = plan().decks[at];
+      tab.classList.toggle("lit", key !== undefined && d !== undefined && tallyOf(d).rooms.has(key));
     }
   }
 
@@ -713,7 +728,7 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
     drawLeft();
   }
 
-  const nothingDrawn = () => plan().decks.every((d) => Object.keys(d.cells).length === 0) && plan().fixtures.length === 0 && plan().tiles.length === 0;
+  const nothingDrawn = () => plan().decks.every((d) => isBare(d)) && plan().fixtures.length === 0 && plan().tiles.length === 0;
 
   /** The button that lays the ship out, and how many decks to use. */
   const suggestRow = () => {
@@ -730,7 +745,7 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
         fuelBox.disabled = layoutShape === "wings";
         fuelBox.checked = layoutFuel || layoutShape === "wings";
         // A shape has a number of decks that suits it.
-        if (host.manifest.station === true) layoutDecks = undefined;
+        if (host.manifest.station === true || shapesFor(host.manifest).includes("sphere")) layoutDecks = undefined;
         const next = decksBox();
         decks.replaceWith(next);
         decks = next;
@@ -760,7 +775,7 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
   /** The number of decks for Suggest a layout, filled with the number that suits the ship. */
   function decksBox(): HTMLElement {
     const offered = suggestedDecks(host.manifest, layoutShape);
-    const most = host.manifest.station === true ? 40 : 20;
+    const most = Math.max(host.manifest.station === true ? 40 : 20, offered + 24);
     const box = el("input", {
       class: "fp-decks",
       type: "number",
@@ -785,7 +800,7 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
   /** The shape it is laid out to, if not the one that suits the hull. FP 7.9.3. */
   let layoutShape: LayoutShape | undefined;
 
-  const SHAPE_NAMES: Readonly<Record<LayoutShape, string>> = { box: "Box", taper: "Tapered bow", wedge: "Wedge", wings: "Winged", tube: "Tube", cube: "Cube", mushroom: "Mushroom", wheel: "Wheel" };
+  const SHAPE_NAMES: Readonly<Record<LayoutShape, string>> = { box: "Box", taper: "Tapered bow", wedge: "Wedge", wings: "Winged", tube: "Tube", sphere: "Sphere", cube: "Cube", mushroom: "Mushroom", wheel: "Wheel" };
 
   function tickBox(name: string, title: string, on: boolean, change: (on: boolean) => void): HTMLElement {
     const box = el("input", { type: "checkbox" }) as HTMLInputElement;
@@ -809,16 +824,33 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
 
   /** A first layout from the manifest, in place of whatever is drawn. FP 7.9. */
   function suggest(): void {
-    if (tooBigToLay(host.manifest)) {
+    if (tooBigToLay(host.manifest, layoutShape)) {
       alert("This is too big to lay out whole. Draw the part of it you need instead.");
       return;
     }
     if (!nothingDrawn() && !confirm("Replace this plan with a suggested layout? Undo will bring it back.")) return;
     deck = 0;
     openMenu = undefined;
-    const laid = suggestLayout(host.manifest, plan().remembered, layoutDecks ?? suggestedDecks(host.manifest, layoutShape), layoutFuel, layoutShape);
-    commit(fitOut(host.manifest, laid, layoutFitted));
-    fit();
+    const lay = () => {
+      const laid = suggestLayout(host.manifest, plan().remembered, layoutDecks ?? suggestedDecks(host.manifest, layoutShape), layoutFuel, layoutShape);
+      const painted = plan().exterior;
+      // A shape that says what the hull is keeps the colours chosen for it.
+      commit(fitOut(host.manifest, laid.exterior === undefined || painted === undefined ? laid : { ...laid, exterior: { ...painted, ...laid.exterior } }, layoutFitted));
+      fit();
+    };
+    if (report.ship.target < LONG_TO_LAY) return lay();
+    // Seconds of work: the page says so first, and takes no clicks meanwhile.
+    const busy = el("div", { class: "fp-busy", role: "status" }, ["Laying the ship out…"]);
+    root.append(busy);
+    requestAnimationFrame(() =>
+      setTimeout(() => {
+        try {
+          lay();
+        } finally {
+          busy.remove();
+        }
+      }),
+    );
   }
 
   function clearOrphan(key: string): void {
@@ -1114,8 +1146,21 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
 
   function drawDeckBar(): void {
     const decks = plan().decks;
-    const tabs = el("div", { class: "fp-tabs", role: "tablist" });
+    // A big ship's tabs would fill the screen, so it has a list to pick from.
+    const listed = decks.length > MOST_TABS;
+    const tabs = el("div", { class: "fp-tabs", ...(listed ? {} : { role: "tablist" }) });
+    if (listed) {
+      const pick = el("select", { class: "fp-deckpick", "aria-label": "Deck", title: "The deck on show; [ and ] go up and down the decks" }, decks.map((d, at) => el("option", { value: String(at) }, [`${d.name}${report.cutOff.includes(at) ? " (cut off)" : ""}`]))) as HTMLSelectElement;
+      pick.value = String(deck);
+      pick.addEventListener("change", () => showDeck(Number(pick.value)));
+      tabs.append(
+        button("↑", () => showDeck(deck - 1), { class: "fp-tab", title: "The deck before ([)", "aria-label": "The deck before", ...(deck === 0 ? { disabled: "" } : {}) }),
+        ...(renaming ? [] : [pick]),
+        button("↓", () => showDeck(deck + 1), { class: "fp-tab", title: "The next deck (])", "aria-label": "The next deck", ...(deck >= decks.length - 1 ? { disabled: "" } : {}) }),
+      );
+    }
     for (const [at, d] of decks.entries()) {
+      if (listed && !(renaming && at === deck)) continue;
       if (renaming && at === deck) {
         const name = el("input", { class: "fp-deckname", type: "text", value: d.name, "aria-label": "Deck name" });
         const done = (keep: boolean) => {
@@ -1170,7 +1215,7 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
       button("Straighten stepped edges", () => commit(straighten(plan(), deck)), { class: "fp-item", title: "Turn the steps up the ship's slopes into straight walls, for the same floor", ...(straighten(plan(), deck) === plan() ? { disabled: "" } : {}) }),
       button("Delete deck", () => {
         const d = plan().decks[deck];
-        const used = d !== undefined && (Object.keys(d.cells).length > 0 || plan().tiles.some((t) => t.deck === deck) || plan().fixtures.some((f) => f.deck === deck));
+        const used = d !== undefined && (!isBare(d) || plan().tiles.some((t) => t.deck === deck) || plan().fixtures.some((f) => f.deck === deck));
         if (used && !confirm(`Delete ${d.name} and everything on it? Undo will bring it back.`)) return;
         const next = removeDeck(plan(), deck);
         deck = Math.max(0, deck - 1);
@@ -2527,7 +2572,7 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
     const box = svg.getBoundingClientRect();
     const cx = around === undefined ? box.width / 2 : around.clientX - box.left;
     const cy = around === undefined ? box.height / 2 : around.clientY - box.top;
-    const scale = Math.max(4, Math.min(160, view.scale * factor));
+    const scale = Math.max(FURTHEST, Math.min(160, view.scale * factor));
     const wx = view.x + cx / view.scale;
     const wy = view.y + cy / view.scale;
     view = { scale, x: wx - cx / scale, y: wy - cy / scale };
@@ -2563,7 +2608,7 @@ export function renderFloorPlan(root: HTMLElement, host: FloorPlanHost): FloorPl
     const h = (canvas.clientHeight || 600) - top;
     const spanX = area.maxX - area.minX + 5;
     const spanY = area.maxY - area.minY + 5;
-    const scale = Math.max(4, Math.min(60, Math.min(w / spanX, h / spanY)));
+    const scale = Math.max(FURTHEST, Math.min(60, Math.min(w / spanX, h / spanY)));
     view = { scale, x: area.minX - 2.5 - (w / scale - spanX) / 2, y: area.minY - 2.5 - (h / scale - spanY) / 2 - top / scale };
     placeViewBox();
   }

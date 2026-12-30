@@ -16,6 +16,7 @@
  */
 
 import { DESIGN_VERSION, type Design } from "../engine/design";
+import { packed } from "../floorplan/packed";
 
 export interface FileHandle {
   readonly name: string;
@@ -34,7 +35,9 @@ export function canRewrite(): boolean {
 }
 
 export function serialise(design: Design): string {
-  return `${JSON.stringify({ ...design, version: DESIGN_VERSION }, null, 2)}\n`;
+  // A plan in hand may be bigger than is sensible to write out a cell to a line. FloorPlanSpec 4.5.
+  const plan = design.floorPlan === undefined ? {} : { floorPlan: packed(design.floorPlan) };
+  return `${JSON.stringify({ ...design, ...plan, version: DESIGN_VERSION }, null, 2)}\n`;
 }
 
 /**

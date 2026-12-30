@@ -6,7 +6,7 @@
 
 import { accessCells, joinsDecks } from "./check";
 import type { Region } from "./geometry";
-import { labelPoint, regions, storedEdge, walls } from "./geometry";
+import { labelPoint, regionsOf, storedEdge, walls } from "./geometry";
 import type { Component } from "./manifest";
 import type { AccessKind, Cell, Deck, Edge, FloorPlan, SideName, Stretch } from "./plan";
 import { baseKey, besideStretch, CELL, edgeSize, edgesOf, isSlanted, keyOf, openings, parseCell, pieceOn, slantEnds, slopeOf, squaresIn } from "./plan";
@@ -163,8 +163,8 @@ function middleOf(plan: FloorPlan, keys: ReadonlySet<string>): readonly [number,
   let sy = 0;
   let count = 0;
   for (const deck of plan.decks) {
-    for (const [key, owner] of Object.entries(deck.cells)) {
-      if (!keys.has(baseKey(owner))) continue;
+    for (const key in deck.cells) {
+      if (!keys.has(baseKey(deck.cells[key]!))) continue;
       const [x, y] = parseCell(key);
       sx += x;
       sy += y;
@@ -180,6 +180,13 @@ function middleOf(plan: FloorPlan, keys: ReadonlySet<string>): readonly [number,
  * apart on, and up the page when either is missing. FP 13.4.
  */
 export function heading(plan: FloorPlan): readonly [number, number] {
+  let way = headings.get(plan);
+  if (way === undefined) headings.set(plan, (way = findHeading(plan)));
+  return way;
+}
+/** Asked for every time the ship is looked at, and the same for as long as the plan is. */
+const headings = new WeakMap<FloorPlan, readonly [number, number]>();
+function findHeading(plan: FloorPlan): readonly [number, number] {
   const fore = middleOf(plan, new Set(["bridge", "sensors"]));
   const aft = middleOf(plan, new Set(["manoeuvre", "reaction"]));
   if (fore === undefined || aft === undefined) return [0, -1];
@@ -203,9 +210,9 @@ const MOUNT_SQUARES = 10;
 /** A mount for each turret and barbette on the plan. FP 13.4. */
 export function mounts(plan: FloorPlan, components: readonly Component[]): Mount[] {
   const weapons = new Set(components.filter((c) => c.group === "weapons" && c.key.startsWith("weapon:")).map((c) => c.key));
-  const fits = (r: Region) => weapons.has(baseKey(r.owner)) && squaresIn(r.squares) <= MOUNT_SQUARES;
+  const fits = (r: Region) => squaresIn(r.squares) <= MOUNT_SQUARES;
   return plan.decks.flatMap((d, deck) =>
-    regions(d)
+    regionsOf(d, (owner) => weapons.has(baseKey(owner)))
       .filter(fits)
       .map((region) => {
         const [x, y] = labelPoint(region);

@@ -131,11 +131,13 @@
 
 /* ------------------------------------------------------------ the deck side */
 
-.fp-main { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-width: 0; min-height: 0; }
+.fp-main { display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); min-width: 0; min-height: 0; }
 
 .fp-deckbar { padding: 5px 12px; border-bottom: 1px solid var(--line); display: flex; gap: 6px 14px; align-items: center; flex-wrap: wrap; background: var(--panel); }
 .fp-tabs { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; flex: 1; }
 .fp-tab { padding: 3px 12px; }
+.fp-deckpick { width: auto; min-width: 10em; }
+.fp-busy { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; font-size: 16px; background: rgb(14 17 21 / 0.75); }
 .fp-tab.fp-cut { color: var(--warning); }
 .fp-tab.lit { box-shadow: inset 0 -2px 0 var(--accent); }
 .fp-add { color: var(--muted); padding: 3px 9px; }

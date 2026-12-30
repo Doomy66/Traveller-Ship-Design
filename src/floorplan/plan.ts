@@ -11,6 +11,8 @@
  * on to old plans.
  */
 
+import { unpacked } from "./packed";
+
 /** The owner of a corridor square, which belongs to no component. FP 2.5. */
 export const CORRIDOR = "~corridor";
 
@@ -238,7 +240,7 @@ export interface Remembered {
 }
 
 /** The hulls that can be put round a plan. FP 14.3. */
-export const HULL_STYLES = ["boxy", "industrial", "angular", "dart", "smooth", "organic", "rock"] as const;
+export const HULL_STYLES = ["boxy", "industrial", "angular", "dart", "smooth", "organic", "sphere", "rock"] as const;
 export type HullStyle = (typeof HULL_STYLES)[number];
 
 /** What the owner has chosen for the ship's outside. Whatever is absent is worked out. FP 14. */
@@ -280,6 +282,12 @@ export interface FloorPlan {
  */
 export const PLAN_VERSION = 2;
 
+/** Whether there is nothing painted on a deck. */
+export function isBare(deck: Pick<Deck, "cells">): boolean {
+  for (const _ in deck.cells) return false;
+  return true;
+}
+
 export function emptyPlan(): FloorPlan {
   return { version: PLAN_VERSION, decks: [{ name: "Deck 1", cells: {} }], fixtures: [], tiles: [], remembered: {} };
 }
@@ -288,8 +296,11 @@ export const cellKey = (x: number, y: number, half?: Half): string => (half === 
 export const keyOf = ([x, y, half]: Cell): string => cellKey(x, y, half);
 
 export function parseCell(key: string): [number, number, Half?] {
-  const [x, y, half] = key.split(",");
-  return half === undefined ? [Number(x), Number(y ?? 0)] : [Number(x), Number(y), half as Half];
+  // Not split: this is asked for every cell there is, and a big ship has millions.
+  const comma = key.indexOf(",");
+  if (comma < 0) return [Number(key), 0];
+  const next = key.indexOf(",", comma + 1);
+  return next < 0 ? [+key.slice(0, comma), +key.slice(comma + 1)] : [+key.slice(0, comma), +key.slice(comma + 1, next), key.slice(next + 1) as Half];
 }
 
 /** The same cell, or half cell, somewhere else. */
@@ -790,16 +801,18 @@ function readExterior(raw: unknown): { exterior?: Exterior } {
  */
 export function readPlan(raw: unknown): FloorPlan | undefined {
   if (typeof raw !== "object" || raw === null) return undefined;
-  const value = raw as Partial<Record<keyof FloorPlan, unknown>>;
+  const value = unpacked(raw as Record<string, unknown>) as Partial<Record<keyof FloorPlan, unknown>>;
   if (!Array.isArray(value.decks)) return undefined;
   // A version 1 plan's cells were whole squares; each becomes four.
   const whole = value.version !== PLAN_VERSION;
   const decks: Deck[] = [];
   for (const d of value.decks as unknown[]) {
     if (typeof d !== "object" || d === null) continue;
-    const deck = d as { name?: unknown; cells?: unknown };
-    const cells: Record<string, Owner> = {};
-    if (typeof deck.cells === "object" && deck.cells !== null) {
+    const deck = d as { name?: unknown; cells?: unknown; whole?: unknown };
+    let cells: Record<string, Owner> = {};
+    // One that was packed was checked as it was unpacked.
+    if (deck.whole === true) cells = deck.cells as Record<string, Owner>;
+    else if (typeof deck.cells === "object" && deck.cells !== null) {
       for (const [key, owner] of Object.entries(deck.cells as Record<string, unknown>)) {
         if (!/^-?\d+(\.5)?,-?\d+(\.5)?(,(nw|ne|sw|se)[ftFT]?)?$/.test(key) || typeof owner !== "string" || owner === "") continue;
         const cell = parseCell(key);

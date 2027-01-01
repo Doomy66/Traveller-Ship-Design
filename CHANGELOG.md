@@ -3,7 +3,7 @@
 The version in [package.json](package.json) is the one number that reaches a
 user. Dates are the day the release was tagged.
 
-## Unreleased
+## 2.14.0 — 2027-01-01
 
 - **The Tigress-class Dreadnought**: 500,000 tons, from High Guard, with a floor plan of 76 decks and 24,000 doors and pieces of furniture. She is under Example ships.
 - **Suggest a layout has a Sphere** for ships of about 20,000 tons and up, round a spinal mount if there is one. It lays out ships of up to a million tons.
